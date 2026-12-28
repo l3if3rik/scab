@@ -1,0 +1,184 @@
+namespace scab.blood_ui
+
+fn search_bar(s: State, mut v: ui.View<Msg>) {
+    v.col("find-bar", ui.Box { gap: 4.0, h: .Fixed { pt: if s.replacing { 112.0 } else { 76.0 } } }) { mut v =>
+        v.row("query-row", ui.Box { gap: 8.0 }) { mut v =>
+            v.text_field("query", "Find", s.query, ui.FieldSpec { style: field_style(s, mut v) }) { move change => .Field { id: 0, change: move change } }
+            themed_button(s, mut v, "next", "Find Next", .Search { action: 0 })
+            themed_button(s, mut v, "sensitive", if s.app.case_sensitive { "✓ Aa" } else { "Aa" }, .Sensitive)
+            themed_button(s, mut v, "close", "Close", .CloseFind)
+        }
+        if s.replacing {
+            v.row("replacement-row", ui.Box { gap: 8.0 }) { mut v =>
+                v.text_field("replacement", "Replace with", s.replacement, ui.FieldSpec { style: field_style(s, mut v) }) { move change => .Field { id: 1, change: move change } }
+                themed_button(s, mut v, "replace", "Replace", .Search { action: 1 })
+                themed_button(s, mut v, "replace-all", "Replace All", .Search { action: 2 })
+            }
+        }
+        let style = v.style(ui.Style { color: .Some(palette(s.design).muted) })
+        v.text("find-help", "Literal search · Aa: match case · F3: find next", style)
+    }
+}
+fn line_view(s: State, l: scab.core.Layout, row: u64, vp: Viewport, text_style: ui.StyleId, selected_style: ui.StyleId, caret_style: ui.StyleId, overlay: ui.StyleId, mut v: ui.View<Msg>) {
+    let line = l.lines[row]
+    let text = s.app.editor.doc.text()
+    let first = line.start
+    for stop in line.stops { if stop.x >= vp.x { first = stop.at; break }; first = line.end }
+    let start_x = line.x_at(first)
+    let a = std.num.clamp(s.app.editor.selection.start(), first, line.end)
+    let b = std.num.clamp(s.app.editor.selection.end(), a, line.end)
+    let visible_end = line.end
+    for stop in line.stops { if stop.x > vp.x + vp.width { visible_end = stop.at; break } }
+    let a = std.num.min(a, visible_end)
+    let b = std.num.min(b, visible_end)
+    v.stack("line-$row", ui.Box { h: .Fixed { pt: 22.0 } }) { mut v =>
+        v.row("spans", ui.Box { h: .Fixed { pt: 22.0 } }) { mut v =>
+            v.spacer("indent", .Fixed { pt: std.num.max(start_x - vp.x, 0.0) }, .Fixed { pt: 22.0 })
+            v.text_box("before", scab.core.display_range(text, line, first, a), .Fixed { pt: line.x_at(a) - start_x }, .Fixed { pt: 22.0 }, text_style)
+            v.stack("selection", ui.Box { w: .Fixed { pt: line.x_at(b) - line.x_at(a) }, h: .Fixed { pt: 22.0 } }) { mut v =>
+                v.rect("highlight", ui.Box { h: .Fill, style: selected_style })
+                v.text_box("text", scab.core.display_range(text, line, a, b), .Fill, .Fixed { pt: 22.0 }, text_style)
+            }
+            v.text_box("after", scab.core.display_range(text, line, b, visible_end), .Fixed { pt: line.x_at(visible_end) - line.x_at(b) }, .Fixed { pt: 22.0 }, text_style)
+            if s.app.editor.selection.start() <= line.end && s.app.editor.selection.end() > line.end && line.end == visible_end {
+                v.rect("newline", ui.Box { w: .Fixed { pt: 5.0 }, h: .Fixed { pt: 22.0 }, style: selected_style })
+            }
+        }
+        if row == l.row(s.app.editor.selection.caret, s.app.editor.downstream) {
+            v.row("caret-layer", ui.Box { h: .Fixed { pt: 22.0 }, style: overlay }) { mut v =>
+                let x = line.x_at(s.app.editor.selection.caret) - vp.x
+                if x >= 0.0 && x < vp.width {
+                    v.spacer("caret-x", .Fixed { pt: x }, .Fixed { pt: 22.0 })
+                    v.rect("caret", ui.Box { w: .Fixed { pt: 1.5 }, h: .Fixed { pt: 21.0 }, style: caret_style })
+                    if !s.preedit.is_empty() { v.text("preedit", s.preedit, selected_style) }
+                }
+            }
+        }
+    }
+}
+fn modal(s: State, mut v: ui.View<Msg>) {
+    let t = palette(s.design)
+    let panel = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(t.surface), pad: ui.Insets.all(20.0), border_w: 1.0, border: .Some(t.border), clip_children: true })
+    v.col("dialog", ui.Box { h: .Fill, gap: 12.0, style: panel }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .Cancel)
+        if !s.app.error.is_empty() {
+            v.text("error", s.app.error, body_style(s, mut v))
+            themed_button(s, mut v, "dismiss", "Close", .Cancel)
+        } else {
+            match s.modal {
+                .Unsaved => {
+                    v.text("question", "Save changes before continuing?", body_style(s, mut v))
+                    v.row("answers", ui.Box { gap: 12.0 }) { mut v =>
+                        themed_button(s, mut v, "save", "Save", .Unsaved { choice: 2 })
+                        themed_button(s, mut v, "discard", "Discard", .Unsaved { choice: 1 })
+                        themed_button(s, mut v, "cancel", "Cancel", .Unsaved { choice: 0 })
+                    }
+                }
+                .Encoding { .. } => {
+                    v.text("encoding", "This file is not valid UTF-8. Which encoding should be used to open it?", body_style(s, mut v))
+                    v.row("choices", ui.Box { gap: 8.0 }) { mut v =>
+                        themed_button(s, mut v, "utf8", "UTF-8", .ChooseEncoding { encoding: .Utf8 })
+                        themed_button(s, mut v, "le", "UTF-16 LE", .ChooseEncoding { encoding: .Utf16Le })
+                        themed_button(s, mut v, "be", "UTF-16 BE", .ChooseEncoding { encoding: .Utf16Be })
+                        themed_button(s, mut v, "cp", "Windows-1252", .ChooseEncoding { encoding: .Windows1252 })
+                        themed_button(s, mut v, "cancel", "Cancel", .Cancel)
+                    }
+                }
+                .Newlines { .. } => {
+                    v.text("mixed", "Normalize mixed line endings when saving?", body_style(s, mut v))
+                    themed_button(s, mut v, "yes", "Normalize and Save", .Newlines)
+                    themed_button(s, mut v, "no", "Cancel", .Cancel)
+                }
+                .Overwrite { path } => {
+                    v.text("overwrite", "Overwrite file? $path", body_style(s, mut v))
+                    themed_button(s, mut v, "yes", "Overwrite", .Overwrite)
+                    themed_button(s, mut v, "no", "Cancel", .Cancel)
+                }
+                .Browser => {
+                    v.text("title", if s.browse_save { "Save As" } else { "Open File" }, body_style(s, mut v))
+                    v.row("path", ui.Box { gap: 8.0 }) { mut v =>
+                        themed_button(s, mut v, "parent", "↑ Parent Directory", .Parent)
+                        v.text("directory", s.directory, body_style(s, mut v))
+                    }
+                    v.scroll("files", ui.Box { h: .Fill }) { mut v =>
+                        for i in 0..s.entries.len() {
+                            let entry = s.entries[i]
+                            let prefix = if entry.kind is .Dir { "▸ " } else { "" }
+                            themed_button(s, mut v, "entry-$i", "$prefix${entry.name}", .Browse { name: entry.name.clone() })
+                        }
+                    }
+                    v.text_field("filename", "File name or path", s.filename, ui.FieldSpec { style: field_style(s, mut v) }) { move change => .Field { id: 2, change: move change } }
+                    v.row("buttons", ui.Box { gap: 8.0 }) { mut v =>
+                        themed_button(s, mut v, "choose", if s.browse_save { "Save" } else { "Open" }, .Choose)
+                        themed_button(s, mut v, "cancel", "Cancel", .Cancel)
+                    }
+                }
+                .None => {}
+            }
+        }
+    }
+}
+fn draw(id: WindowId, s: State, mut v: ui.View<Msg>) {
+    let t = palette(s.design)
+    let font = ui.Font.sized(16.0, ui.FACE_MONO)
+    let width = std.num.max(v.width() - 16.0, 32.0)
+    let height = std.num.max(v.height() - 82.0 - if s.finding { if s.replacing { 116.0 } else { 80.0 } } else { 0.0 }, 22.0)
+    let space = v.measure_text(" ", font)
+    let geometry = editor_geometry(s, width, height) { piece =>
+        if piece.len() == 1 && piece.byte(0) >= 32 && piece.byte(0) < 127 { space }
+        else { v.measure_text(piece, font) }
+    }
+    let l = geometry.layout
+    let vp = geometry.vp
+    let text_style = v.style(ui.Style { font, color: .Some(t.text), skip_text_measure: true })
+    let selected_style = v.style(ui.Style { font, color: .Some(t.text), bg: .Some(t.selection), skip_text_measure: true })
+    let caret_style = v.style(ui.Style { bg: .Some(t.accent) })
+    let overlay = v.style(ui.Style { overlay: true, blocks_input: false })
+    let background = v.style(ui.Style { bg: .Some(t.bg), pad: ui.Insets.all(8.0) })
+    let editor_style = v.style(ui.Style { bg: .Some(t.surface), pad: ui.Insets.all(8.0), clip_children: true })
+    let muted = v.style(ui.Style { color: .Some(t.muted) })
+    v.stack("layers", ui.Box { h: .Fill }) { mut v =>
+        v.col("root", ui.Box { h: .Fill, gap: 4.0, style: background }) { mut v =>
+            menubar(s, mut v)
+            if s.finding { search_bar(s, mut v) }
+            v.row("editor", ui.Box { h: .Fill }) { mut v =>
+                v.col("text", ui.Box { h: .Fill, style: editor_style }) { mut v =>
+                    let end = std.num.min(vp.top + vp.rows + 1, l.lines.len())
+                    for row in vp.top..end { line_view(s, l, row, vp, text_style, selected_style, caret_style, overlay, mut v) }
+                }
+                v.on_input { move e => editor_input(s, l, vp, move e) }
+                if geometry.vertical { scrollbar(s, .Vertical, vp, geometry.height, mut v) }
+            }
+            if geometry.horizontal {
+                v.row("horizontal-scrollbar", ui.Box { h: .Fixed { pt: SCROLLBAR_SIZE } }) { mut v =>
+                    scrollbar(s, .Horizontal, vp, geometry.width, mut v)
+                    if geometry.vertical { v.spacer("corner", .Fixed { pt: SCROLLBAR_SIZE }, .Fill) }
+                }
+            }
+            v.row("statusbar", ui.Box { h: .Fixed { pt: 24.0 }, align: .Center }) { mut v =>
+                v.text("status", s.app.status(), muted)
+            }
+        }
+        menus(s, mut v)
+        if !(s.modal is .None) || !s.app.error.is_empty() { modal(s, mut v) }
+    }
+    if s.modal is .None && s.app.error.is_empty() {
+        v.key(.F { n: 10 }, ui.Mods {}, if s.menu == 0 { .Menu { id: 1 } } else { .MenuClose })
+        v.key(.Char { ch: 102 }, ui.Mods { opt: true }, .Menu { id: 1 })
+        v.key(.Char { ch: 101 }, ui.Mods { opt: true }, .Menu { id: 2 })
+        v.key(.Char { ch: 118 }, ui.Mods { opt: true }, .Menu { id: 3 })
+        v.key(.Char { ch: 111 }, ui.Mods { opt: true }, .Menu { id: 4 })
+        for mods in [ui.Mods { cmd: true }, ui.Mods { ctrl: true }] {
+            v.key(.Char { ch: 110 }, mods, .Command { command: .New })
+            v.key(.Char { ch: 111 }, mods, .Command { command: .Open })
+            v.key(.Char { ch: 115 }, mods, .Command { command: .Save })
+            v.key(.Char { ch: 113 }, mods, .Command { command: .Quit })
+            v.key(.Char { ch: 102 }, mods, .Command { command: .Find })
+            v.key(.Char { ch: 104 }, mods, .Command { command: .Replace })
+        }
+        v.key(.Char { ch: 115 }, ui.Mods { ctrl: true, shift: true }, .Command { command: .SaveAs })
+        v.key(.Char { ch: 115 }, ui.Mods { cmd: true, shift: true }, .Command { command: .SaveAs })
+        v.key(.F { n: 3 }, ui.Mods {}, .Search { action: 0 })
+        if s.finding && s.menu == 0 { v.key(.Escape, ui.Mods {}, .CloseFind) }
+    }
+}

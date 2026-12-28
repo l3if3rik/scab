@@ -1,0 +1,174 @@
+namespace scab.core
+
+@derive(Copy, Eq)
+pub enum Command { New, Open, Save, SaveAs, Quit, Undo, Redo, Cut, Copy, Paste, SelectAll, Find, FindNext, Replace, Wrap }
+@derive(Copy, Eq)
+pub enum Pending { Idle, New, Open, Quit }
+pub enum Effect {
+    ConfirmUnsaved
+    PickOpen
+    PickSave
+    WriteFile { path: str }
+    Quit
+    ReadClipboard
+    WriteClipboard { text: str, cut: bool }
+    Find { replace: bool }
+    ChooseEncoding { path: str }
+    ConfirmNewlines { path: str }
+}
+
+pub struct Application {
+    editor: EditorSession
+    path: str = ""
+    format: Format = Format {}
+    priv saved_format: Format = Format {}
+    pending: Pending = .Idle
+    effects: Vec<Effect> = []
+    error: str = ""
+    notice: str = ""
+    query: str = ""
+    replacement: str = ""
+    case_sensitive: bool = false
+}
+
+pub fn Application.new() -> Application { Application { editor: EditorSession.new("") } }
+pub fn Application.modified(a: Application) -> bool { a.editor.doc.modified() || a.format != a.saved_format }
+pub fn Application.title(a: Application, backend: str) -> str {
+    let name = if a.path.is_empty() { "Untitled" } else { a.path }
+    let changed = if a.modified() { "* " } else { "" }
+    "$changed$name — Scab / $backend"
+}
+pub fn Application.status(a: Application) -> str {
+    let (line, col) = a.editor.line_column()
+    let bom = if a.format.bom { " BOM" } else { "" }
+    let mixed = if a.format.mixed { " (mixed)" } else { "" }
+    let wrap = if a.editor.softwrap { "Soft Wrap" } else { "No Wrap" }
+    "Ln $line, Col $col | ${encoding_name(a.format.encoding)}$bom | ${eol_name(a.format.eol)}$mixed | $wrap ${a.notice}"
+}
+
+priv fn Application.resume(mut a: Application) {
+    let next = a.pending
+    a.pending = .Idle
+    match next {
+        .Idle => {}
+        .New => {
+            a.editor.reset("")
+            a.path = ""
+            a.format = Format {}
+            a.saved_format = Format {}
+            a.notice = ""
+        }
+        .Open => a.effects.push(.PickOpen)
+        .Quit => a.effects.push(.Quit)
+    }
+}
+
+pub fn Application.command(mut a: Application, command: Command) {
+    a.notice = ""
+    match command {
+        .New | .Open | .Quit => {
+            a.pending = match command { .New => .New, .Open => .Open, _ => .Quit }
+            if a.modified() { a.effects.push(.ConfirmUnsaved) } else { a.resume() }
+        }
+        .Save => {
+            if a.path.is_empty() { a.effects.push(.PickSave) }
+            else { a.effects.push(.WriteFile { path: a.path.clone() }) }
+        }
+        .SaveAs => a.effects.push(.PickSave)
+        .Undo => a.editor.undo()
+        .Redo => a.editor.redo()
+        .SelectAll => a.editor.select(0, a.editor.doc.text().len())
+        .Cut | .Copy => {
+            if !a.editor.selection.empty() { a.effects.push(.WriteClipboard { text: a.editor.selected(), cut: command == .Cut }) }
+        }
+        .Paste => a.effects.push(.ReadClipboard)
+        .Find => a.effects.push(.Find { replace: false })
+        .Replace => a.effects.push(.Find { replace: true })
+        .FindNext => {
+            if a.query.is_empty() { a.effects.push(.Find { replace: false }) }
+            else if !a.editor.find_next(a.query, a.case_sensitive) { a.notice = "Not found" }
+        }
+        .Wrap => a.editor.softwrap = !a.editor.softwrap
+    }
+}
+
+/// 0 = cancel, 1 = discard, 2 = save. A failed/cancelled save never resumes.
+pub fn Application.answer_unsaved(mut a: Application, choice: u64) {
+    if choice == 1 { a.resume() }
+    else if choice == 2 { a.command(.Save) }
+    else { a.pending = .Idle }
+}
+pub fn Application.cancel(mut a: Application) { a.pending = .Idle }
+
+pub fn Application.clipboard_written(mut a: Application, success: bool, cut: bool) {
+    if !success { a.error = "Could not write to the clipboard."; return }
+    if cut { a.editor.insert("") }
+}
+
+pub fn Application.paste(mut a: Application, text: str) {
+    for c in text.chars() { if c == 0 { a.error = "Cannot paste text containing NUL characters."; return } }
+    a.editor.insert(normalize_newlines(text))
+}
+
+pub fn Application.set_encoding(mut a: Application, encoding: Encoding, bom: bool) {
+    a.format.encoding = encoding
+    a.format.bom = bom && encoding != .Windows1252
+}
+
+pub fn Application.open_file(mut a: Application, path: str, encoding: Option<Encoding>) -> bool needs { std.sys.Fs } {
+    let read = try std.sys.Fs.read(path)
+    let bytes = match move read {
+        .Ok(value) => move value
+        .Err(_) => { a.error = "Could not open file: $path"; return false }
+    }
+    let decoded = match move (try decode(bytes, encoding)) {
+        .Ok(value) => move value
+        .Err(_) => {
+            if encoding.is_none() { a.effects.push(.ChooseEncoding { path: path.clone() }) }
+            else { a.error = "Invalid text data or NUL characters: $path" }
+            return false
+        }
+    }
+    a.editor.reset(move decoded.text)
+    a.format = decoded.format
+    a.saved_format = decoded.format
+    a.path = path.clone()
+    a.notice = ""
+    true
+}
+
+pub fn Application.save(mut a: Application, path: str) -> bool needs { std.sys.Fs } {
+    if a.format.mixed { a.effects.push(.ConfirmNewlines { path: path.clone() }); return false }
+    let bytes = match move (try encode(a.editor.doc.text(), a.format)) {
+        .Ok(value) => move value
+        .Err(_) => {
+            a.error = "The selected encoding cannot represent every character. Choose UTF-8 or UTF-16."
+            a.cancel()
+            return false
+        }
+    }
+    if (try std.sys.Fs.write_atomic(path, bytes)).is_err() {
+        a.error = "Could not save file: $path"
+        a.cancel()
+        return false
+    }
+    let text = a.editor.doc.copy_text()
+    a.editor.doc.reset(move text)
+    a.saved_format = a.format
+    a.path = path.clone()
+    a.notice = "Saved"
+    a.resume()
+    true
+}
+
+pub fn Application.replace_one(mut a: Application) {
+    let selected = a.editor.selected()
+    let matches = !a.query.is_empty() && if a.case_sensitive { selected == a.query } else { selected.lower() == a.query.lower() }
+    if matches { a.editor.insert(a.replacement) }
+    a.command(.FindNext)
+}
+
+pub fn Application.replace_everything(mut a: Application) {
+    let count = a.editor.replace_all(a.query, a.replacement, a.case_sensitive)
+    a.notice = "$count replacements"
+}

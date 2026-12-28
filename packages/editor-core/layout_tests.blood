@@ -1,0 +1,50 @@
+namespace scab.core
+
+priv fn cells(text: str) -> f32 {
+    let n: u64 = 0
+    let at: u64 = 0
+    while at < text.len() { n += 1; at = std.text.next_grapheme(text, at) }
+    n.to_f32()
+}
+
+test "softwrap prefers words and never modifies text or revision" {
+    let s = EditorSession.new("four five nine")
+    let l = layout(s.doc.text(), 6.0, true, cells)
+    assert l.lines.len() == 3
+    assert s.doc.text()[l.lines[0].start..l.lines[0].end] == "four "
+    assert s.doc.text() == "four five nine"
+    assert s.doc.revision() == 0 && !s.doc.modified()
+    assert layout(s.doc.text(), 6.0, false, cells).lines.len() == 1
+}
+
+test "long words wrap only at grapheme edges including narrow viewports" {
+    let text = "é🙂AB"
+    let l = layout(text, 2.0, true, cells)
+    assert l.lines.len() == 2
+    assert text[l.lines[0].start..l.lines[0].end] == "é🙂"
+    assert layout(text, 0.0, true, cells).lines.len() == 4
+}
+
+test "tabs hard newlines blank lines and trailing newline retain bytes" {
+    let text = "a\tb\n\n"
+    let l = layout(text, 10.0, true, cells)
+    assert l.lines.len() == 3
+    assert display_line(text, l.lines[0]) == "a   b"
+    assert l.lines[0].stops[2].x == 4.0
+    assert l.lines[1].start == l.lines[1].end
+}
+
+test "visual navigation and selection keep logical coordinates after reflow" {
+    let s = EditorSession.new("abcdef\nXYZ")
+    let l = layout(s.doc.text(), 3.0, true, cells)
+    s.place(2, false)
+    s.vertical(l, 1, false)
+    assert s.selection.caret == 5
+    assert s.line_column() == (1, 6)
+    s.home_end(l, false, false, true)
+    assert s.selected() == "de"
+    let wide = layout(s.doc.text(), 30.0, true, cells)
+    assert s.selection.caret == 3 && wide.lines.len() == 2
+    s.home_end(wide, true, true, false)
+    assert s.selection.caret == s.doc.text().len()
+}

@@ -1,0 +1,293 @@
+namespace scab.blood_ui
+
+@derive(Copy, Eq)
+pub enum WindowId { Main }
+pub enum Modal { None, Unsaved, Browser, Encoding { path: str }, Newlines { path: str }, Overwrite { path: str } }
+pub struct State {
+    app: scab.core.Application
+    modal: Modal = .None
+    menu: u8 = 0
+    submenu: u8 = 0
+    menu_row: u64 = 0
+    submenu_row: u64 = 0
+    design: Design = .Clear
+    finding: bool = false
+    replacing: bool = false
+    query: ui.TextField = ui.TextField {}
+    replacement: ui.TextField = ui.TextField {}
+    filename: ui.TextField = ui.TextField {}
+    directory: str = "."
+    entries: Vec<std.sys.DirEntry> = []
+    browse_save: bool = false
+    browse_pending: bool = false
+    chosen_encoding: Option<scab.core.Encoding> = .None
+    top: u64 = 0
+    scroll_x: f32 = 0.0
+    follow: bool = true
+    dragging: bool = false
+    scroll_drag: Option<ScrollDrag> = .None
+    preedit: str = ""
+    focus_pending: u8 = 1
+}
+pub enum Msg {
+    Focus { find: bool }
+    Command { command: scab.core.Command }
+    Insert { text: str }
+    Erase { forward: bool, word: bool }
+    Horizontal { right: bool, extend: bool, word: bool }
+    Place { at: u64, extend: bool, downstream: bool, x: f32, drag: bool }
+    Release
+    Scroll { top: u64, x: f32 }
+    ScrollBar { top: u64, x: f32, drag: Option<ScrollDrag> }
+    Compose { text: str }
+    Menu { id: u8 }
+    MenuClose
+    MenuKey { key: ui.KeyIn }
+    MenuHover { id: u8, row: u64 }
+    MenuPick { id: u8, row: u64 }
+    SetDesign { design: Design }
+    Encoding { encoding: scab.core.Encoding, bom: bool }
+    Eol { eol: scab.core.Eol }
+    Unsaved { choice: u64 }
+    Cancel
+    Newlines
+    ChooseEncoding { encoding: scab.core.Encoding }
+    Field { id: u8, change: ui.FieldChange }
+    Search { action: u8 }
+    Sensitive
+    CloseFind
+    Browse { name: str }
+    Parent
+    Choose
+    Overwrite
+}
+
+priv extern service Dialogs {
+    @target(os = "windows")
+    fn pick(save: u64, initial: [u8], mut out: [u8]) -> i64 = "scab_dialog_pick"
+}
+
+fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    let was_following = s.follow
+    s.follow = true
+    match move msg {
+        .Focus { find } => {
+            let root = ui.key("layers").child("root")
+            cmds.focus(if find { root.child("find-bar").child("query-row").child("query") } else { root.child("editor").child("text") })
+            return
+        }
+        .Command { command } => { s.menu = 0; s.app.command(command) }
+        .Insert { text } => { s.preedit = ""; s.app.paste(text) }
+        .Erase { forward, word } => s.app.editor.erase(forward, word)
+        .Horizontal { right, extend, word } => s.app.editor.horizontal(right, extend, word)
+        .Place { at, extend, downstream, x, drag } => {
+            s.app.editor.place(at, extend)
+            s.app.editor.downstream = downstream
+            s.app.editor.preferred_x = x
+            s.dragging = drag
+            s.menu = 0
+        }
+        .Release => s.dragging = false
+        .Scroll { top, x } => { s.top = top; s.scroll_x = x; s.follow = false }
+        .ScrollBar { top, x, drag } => {
+            s.top = top
+            s.scroll_x = x
+            s.follow = false
+            s.scroll_drag = move drag
+            if s.scroll_drag.is_some() { return }
+        }
+        .Compose { text } => s.preedit = move text
+        .Menu { id } => {
+            s.menu = if s.menu == id { 0 } else { id }; s.submenu = 0; s.menu_row = 0
+            s.follow = was_following
+            menu_focus(s, mut cmds)
+            return
+        }
+        .MenuClose => { s.menu = 0; s.submenu = 0; s.follow = was_following; menu_focus(s, mut cmds); return }
+        .MenuKey { key } => {
+            s.follow = was_following
+            if menu_key(mut s, key, mut cmds) is .Some(next) { update(mut s, move next, mut cmds) }
+            return
+        }
+        .MenuHover { id, row } => { menu_hover(mut s, id, row); s.follow = was_following; return }
+        .MenuPick { id, row } => {
+            s.follow = was_following
+            if menu_pick(mut s, id, row, mut cmds) is .Some(next) { update(mut s, move next, mut cmds) }
+            return
+        }
+        .SetDesign { design } => {
+            s.design = design; s.menu = 0; s.submenu = 0; s.follow = was_following
+            menu_focus(s, mut cmds)
+            return
+        }
+        .Encoding { encoding, bom } => { s.app.set_encoding(encoding, bom); s.menu = 0 }
+        .Eol { eol } => { s.app.format.eol = eol; s.app.format.mixed = false; s.menu = 0 }
+        .Unsaved { choice } => { s.modal = .None; s.app.answer_unsaved(choice) }
+        .Cancel => { s.modal = .None; s.app.error = ""; s.app.cancel() }
+        .Newlines => {
+            if s.modal is .Newlines { path } {
+                let path: str = path.clone()
+                s.app.format.mixed = false
+                s.app.effects.push(.WriteFile { path: move path })
+            }
+            s.modal = .None
+        }
+        .ChooseEncoding { encoding } => {
+            if s.modal is .Encoding { path } {
+                s.app.effects.push(.ChooseEncoding { path: path.clone() })
+                // The effect processor consumes this explicit choice, without guessing again.
+                s.chosen_encoding = .Some(encoding)
+            }
+            s.modal = .None
+        }
+        .Field { id, change } => {
+            let _ = match id {
+                0 => s.query.apply_change(change)
+                1 => s.replacement.apply_change(change)
+                _ => s.filename.apply_change(change)
+            }
+            return
+        }
+        .Search { action } => {
+            s.app.query = s.query.value.clone()
+            s.app.replacement = s.replacement.value.clone()
+            match action {
+                1 => s.app.replace_one()
+                2 => s.app.replace_everything()
+                _ => s.app.command(.FindNext)
+            }
+        }
+        .Sensitive => { s.app.case_sensitive = !s.app.case_sensitive; return }
+        .CloseFind => s.finding = false
+        .Browse { name } => { s.filename.set(name); s.browse_pending = true; return }
+        .Parent => { s.directory = std.path.parent(s.directory) ?? s.directory.clone(); s.filename.set(""); s.browse_pending = true; return }
+        .Choose => { s.browse_pending = true; return }
+        .Overwrite => {
+            if s.modal is .Overwrite { path } { s.app.effects.push(.WriteFile { path: path.clone() }) }
+            s.modal = .None
+        }
+    }
+    if s.modal is .None { cmds.focus(ui.key("layers").child("root").child("editor").child("text")) }
+}
+
+fn load_directory(mut s: State) needs { std.sys.Fs } {
+    match move (try std.sys.Fs.list(s.directory)) {
+        .Ok(entries) => s.entries = move entries
+        .Err(_) => s.app.error = "Could not read directory: ${s.directory}"
+    }
+}
+fn browser(mut s: State, save: bool) needs { std.sys.Fs } {
+    s.directory = std.path.resolve(s.directory) ?? s.directory.clone()
+    s.browse_save = save
+    s.modal = .Browser
+    s.filename.set(if save { s.app.path } else { "" })
+    load_directory(mut s)
+}
+fn pick(mut s: State, save: bool) needs { Dialogs, ui.desktop.Host, std.sys.Fs } {
+    if std.os.target() is .Windows {
+        let bytes = Vec.filled<u8>(131072, 0)
+        let n = Dialogs.pick(if save { 1 } else { 0 }, s.app.path, mut bytes)
+        if n > 0 {
+            let path = std.text.from_utf8_slice(bytes[0..n.to_u64()]) ?? ""
+            if save { let _ = s.app.save(path) } else { let _ = s.app.open_file(path, .None) }
+        } else if n < 0 { s.app.error = "Could not open the file dialog."; s.app.cancel() }
+        else { s.app.cancel() }
+        return
+    }
+    if save {
+        match move (try ui.desktop.save_file(ui.desktop.SaveFileOptions { title: .Some("Save As"), default_name: .Some(s.app.path.clone()) })) {
+            .Ok(.Some(path)) => { let _ = s.app.save(path) }
+            .Ok(.None) => s.app.cancel()
+            .Err(.Unsupported) => browser(mut s, true)
+            .Err(_) => { s.app.error = "The file dialog failed."; s.app.cancel() }
+        }
+    } else {
+        match move (try ui.desktop.open_files(ui.desktop.OpenFileOptions { title: .Some("Open File") })) {
+            .Ok(.Some(paths)) => { if !paths.is_empty() { let _ = s.app.open_file(paths[0], .None) } }
+            .Ok(.None) => s.app.cancel()
+            .Err(.Unsupported) => browser(mut s, false)
+            .Err(_) => { s.app.error = "The file dialog failed."; s.app.cancel() }
+        }
+    }
+}
+fn effects(mut s: State, mut runner: ui.app.Runner<WindowId, Msg>) needs { ui.WindowHost, Dialogs, ui.desktop.Host, std.sys.Fs } {
+    let changed = s.browse_pending || !s.app.effects.is_empty()
+    if s.browse_pending {
+        s.browse_pending = false
+        let name = s.filename.value
+        if name.is_empty() { load_directory(mut s) }
+        else {
+            let path = std.path.join(s.directory, name)
+            let directory = (try std.sys.Fs.list(path)).is_ok()
+            if directory {
+                s.directory = path.clone()
+                s.filename.set("")
+                load_directory(mut s)
+            } else if s.browse_save {
+                match (try std.sys.Fs.exists(path)) {
+                    .Ok(true) => s.modal = .Overwrite { path: path.clone() }
+                    .Ok(false) => { s.modal = .None; let _ = s.app.save(path) }
+                    .Err(_) => s.app.error = "Could not check the file path."
+                }
+            } else { if s.app.open_file(path, .None) { s.modal = .None } }
+        }
+    }
+    while !s.app.effects.is_empty() {
+        let effect = s.app.effects.pop() ?? .Quit
+        let save = effect is .PickSave
+        match move effect {
+            .ConfirmUnsaved => s.modal = .Unsaved
+            .PickOpen | .PickSave => pick(mut s, save)
+            .WriteFile { path } => { let _ = s.app.save(path) }
+            .Quit => runner.request_quit()
+            .ReadClipboard => {
+                match move ui.engine.host_clipboard_read(runner.window_handle(.Main)) {
+                    .Some(text) => s.app.paste(text)
+                    .None => s.app.error = "No readable text on the clipboard."
+                }
+            }
+            .WriteClipboard { text, cut } => s.app.clipboard_written(ui.engine.host_clipboard_write(runner.window_handle(.Main), text), cut)
+            .Find { replace } => {
+                s.query.set(s.app.query)
+                s.replacement.set(s.app.replacement)
+                s.replacing = replace
+                s.finding = true
+                s.focus_pending = 2
+            }
+            .ChooseEncoding { path } => {
+                if s.chosen_encoding is .Some(encoding) { s.chosen_encoding = .None; let _ = s.app.open_file(path, .Some(encoding)) }
+                else { s.modal = .Encoding { path: move path } }
+            }
+            .ConfirmNewlines { path } => s.modal = .Newlines { path: move path }
+        }
+    }
+    if changed { runner.invalidate(.Main) }
+}
+fn shell(s: State, mut sh: ui.app.Shell<WindowId, Msg>) {
+    sh.window_with(.Main, s.app.title("Blood-UI"), ui.app.WindowSpec {
+        theme: if s.design == .Graphite { .Dark } else { .Light }
+        kind: .Standard { initial_size: ui.app.Size { w: 960.0, h: 680.0 }, min: .Some(ui.app.Size { w: 600.0, h: 400.0 }), close: .Ask }
+        capacity: 2048
+    })
+    sh.on_close(.Command { command: .Quit })
+    sh.on_quit(.Command { command: .Quit })
+}
+pub fn main() -> u8 {
+    provide { ui.WindowHost, std.sys.Host, Dialogs, ui.desktop.DesktopSys, ui.desktop.Host.Live } {
+        let s = State { app: scab.core.Application.new() }
+        let args = std.os.args()
+        if !args.is_empty() { let _ = s.app.open_file(args[0], .None) }
+        let runner = ui.app.Runner.open<WindowId, Msg>()
+        defer runner.close()
+        runner.set_quit_policy(.Explicit)
+        while runner.next(mut s, shell, draw, update) {
+            if s.focus_pending != 0 {
+                let find = s.focus_pending == 2
+                s.focus_pending = 0
+                let _ = runner.send(mut s, .Main, .Focus { find }, update)
+            }
+            effects(mut s, mut runner)
+        }
+    }
+    0
+}

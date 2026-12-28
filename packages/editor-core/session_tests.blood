@@ -1,0 +1,59 @@
+namespace scab.core
+
+test "session replaces a middle selection and restores it through undo redo" {
+    let s = EditorSession.new("Hello Moon")
+    s.select(6, 10)
+    s.insert("Blood")
+    assert s.doc.text() == "Hello Blood"
+    assert s.selection.caret == 11
+    assert s.can_undo()
+    s.undo()
+    assert s.doc.text() == "Hello Moon"
+    assert s.selection == Selection { anchor: 6, caret: 10 }
+    assert !s.doc.modified()
+    assert s.can_redo()
+    s.redo()
+    assert s.doc.text() == "Hello Blood"
+    s.reset("New")
+    assert !s.can_undo() && !s.can_redo()
+}
+
+test "cursor and delete preserve combining marks and emoji clusters" {
+    let s = EditorSession.new("Aé🙂Z")
+    s.place(s.doc.text().len(), false)
+    s.horizontal(false, false, false)
+    assert s.selected() == ""
+    s.erase(false, false)
+    assert s.doc.text() == "AéZ"
+    s.erase(false, false)
+    assert s.doc.text() == "AZ"
+    s.place(0, false)
+    s.erase(true, false)
+    assert s.doc.text() == "Z"
+}
+
+test "word moves selections and logical line column" {
+    let s = EditorSession.new("four five\nnine")
+    s.horizontal(true, false, true)
+    assert s.selection.caret == 5
+    s.horizontal(true, true, true)
+    assert s.selected() == "five\n"
+    assert s.line_column() == (2, 1)
+    s.horizontal(false, false, false)
+    assert s.selection.caret == 5
+    s.erase(true, true)
+    assert s.doc.text() == "four nine"
+}
+
+test "literal unicode search wraps and replace all is one undo operation" {
+    let s = EditorSession.new("Äx äx\nÄX")
+    assert s.find_next("äx", false)
+    assert s.selected() == "Äx"
+    assert s.find_next("äx", false)
+    assert s.selected() == "äx"
+    assert s.replace_all("äx", "fruit", false) == 3
+    assert s.doc.text() == "fruit fruit\nfruit"
+    s.undo()
+    assert s.doc.text() == "Äx äx\nÄX"
+    assert !s.find_next("", false)
+}

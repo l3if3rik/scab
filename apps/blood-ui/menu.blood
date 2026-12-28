@@ -1,0 +1,232 @@
+namespace scab.blood_ui
+
+@derive(Copy)
+enum MenuAction {
+    Command { command: scab.core.Command }
+    Submenu { id: u8 }
+    Design { design: Design }
+    Encoding { encoding: scab.core.Encoding, bom: bool }
+    Eol { eol: scab.core.Eol }
+    Separator
+}
+struct MenuItem { label: str, shortcut: str = "", action: MenuAction }
+priv fn entry(label: str, shortcut: str, action: MenuAction) -> MenuItem { MenuItem { label: label.clone(), shortcut: shortcut.clone(), action } }
+priv fn line() -> MenuItem { entry("", "", .Separator) }
+fn menu_entries(id: u8) -> Vec<MenuItem> {
+    let m = if std.os.target() is .MacOs { "⌘" } else { "Ctrl+" }
+    match id {
+        1 => [
+            entry("New", "${m}N", .Command { command: .New }), entry("Open…", "${m}O", .Command { command: .Open }), line(),
+            entry("Save", "${m}S", .Command { command: .Save }), entry("Save As…", "${m}Shift+S", .Command { command: .SaveAs }), line(),
+            entry("Exit", "${m}Q", .Command { command: .Quit })
+        ]
+        2 => [
+            entry("Undo", "${m}Z", .Command { command: .Undo }), entry("Redo", if std.os.target() is .MacOs { "⌘Shift+Z" } else { "Ctrl+Y" }, .Command { command: .Redo }), line(),
+            entry("Cut", "${m}X", .Command { command: .Cut }), entry("Copy", "${m}C", .Command { command: .Copy }),
+            entry("Paste", "${m}V", .Command { command: .Paste }), entry("Select All", "${m}A", .Command { command: .SelectAll }), line(),
+            entry("Find…", "${m}F", .Command { command: .Find }), entry("Find Next", "F3", .Command { command: .FindNext }),
+            entry("Replace…", "${m}H", .Command { command: .Replace })
+        ]
+        3 => [entry("Soft Wrap", "", .Command { command: .Wrap }), line(), entry("Theme", "", .Submenu { id: 5 })]
+        4 => [entry("Encoding", "", .Submenu { id: 6 }), entry("Line Endings", "", .Submenu { id: 7 })]
+        5 => [entry("Clear", "", .Design { design: .Clear }), entry("Graphite", "", .Design { design: .Graphite }), entry("Paper", "", .Design { design: .Paper })]
+        6 => [
+            entry("UTF-8", "", .Encoding { encoding: .Utf8, bom: false }), entry("UTF-8 with BOM", "", .Encoding { encoding: .Utf8, bom: true }),
+            entry("UTF-16 LE", "", .Encoding { encoding: .Utf16Le, bom: true }), entry("UTF-16 BE", "", .Encoding { encoding: .Utf16Be, bom: true }),
+            entry("Windows-1252", "", .Encoding { encoding: .Windows1252, bom: false })
+        ]
+        7 => [entry("CRLF", "", .Eol { eol: .CrLf }), entry("LF", "", .Eol { eol: .Lf }), entry("CR", "", .Eol { eol: .Cr })]
+        _ => []
+    }
+}
+fn menu_checked(s: State, action: MenuAction) -> bool {
+    match action {
+        .Command { command: .Wrap } => s.app.editor.softwrap
+        .Design { design } => s.design == design
+        .Encoding { encoding, bom } => s.app.format.encoding == encoding && (encoding != .Utf8 || s.app.format.bom == bom)
+        .Eol { eol } => s.app.format.eol == eol && !s.app.format.mixed
+        _ => false
+    }
+}
+fn menu_focus(s: State, mut cmds: ui.Cmds<Msg>) {
+    cmds.focus(if s.menu != 0 { ui.key("layers").child("menus") }
+        else { ui.key("layers").child("root").child("editor").child("text") })
+}
+fn menu_hover(mut s: State, id: u8, row: u64) {
+    let items = menu_entries(id)
+    if row >= items.len() || items[row].action is .Separator { return }
+    if id == s.menu {
+        s.menu_row = row
+        if items[row].action is .Submenu { id: child } {
+            if s.submenu != child { s.submenu_row = 0 }
+            s.submenu = child
+        } else { s.submenu = 0 }
+    } else if id == s.submenu { s.submenu_row = row }
+}
+fn menu_pick(mut s: State, id: u8, row: u64, mut cmds: ui.Cmds<Msg>) -> Option<Msg> {
+    if s.menu == 0 || id == 0 || (id != s.menu && id != s.submenu) { return .None }
+    let items = menu_entries(id)
+    if row >= items.len() { return .None }
+    match items[row].action {
+        .Separator => .None
+        .Submenu { id: child } => { s.menu_row = row; s.submenu = child; s.submenu_row = 0; menu_focus(s, mut cmds); .None }
+        action => {
+            s.menu = 0; s.submenu = 0
+            .Some(match action {
+                .Command { command } => .Command { command }
+                .Design { design } => .SetDesign { design }
+                .Encoding { encoding, bom } => .Encoding { encoding, bom }
+                .Eol { eol } => .Eol { eol }
+                _ => .MenuClose
+            })
+        }
+    }
+}
+fn menu_key(mut s: State, key: ui.KeyIn, mut cmds: ui.Cmds<Msg>) -> Option<Msg> {
+    if s.menu == 0 { return .None }
+    let id = if s.submenu != 0 { s.submenu } else { s.menu }
+    let items = menu_entries(id)
+    let row = if s.submenu != 0 { s.submenu_row } else { s.menu_row }
+    match key {
+        .Escape => { if s.submenu != 0 { s.submenu = 0 } else { s.menu = 0 }; menu_focus(s, mut cmds) }
+        .Tab => { s.menu = 0; s.submenu = 0; menu_focus(s, mut cmds) }
+        .Up | .Down | .Home | .End => {
+            let target = row
+            if key is .Home { target = 0 }
+            else if key is .End { target = items.len() - 1 }
+            else {
+                loop {
+                    target = if key is .Up { (target + items.len() - 1) % items.len() } else { (target + 1) % items.len() }
+                    if !(items[target].action is .Separator) { break }
+                }
+            }
+            if s.submenu != 0 { s.submenu_row = target } else { s.menu_row = target }
+        }
+        .Left => {
+            if s.submenu != 0 { s.submenu = 0 }
+            else { s.menu = if s.menu == 1 { 4 } else { s.menu - 1 }; s.menu_row = 0 }
+        }
+        .Right => {
+            if s.submenu == 0 && items[row].action is .Submenu { id: child } { s.submenu = child; s.submenu_row = 0 }
+            else { s.menu = s.menu % 4 + 1; s.menu_row = 0; s.submenu = 0 }
+        }
+        .Enter | .Space => return menu_pick(mut s, id, row, mut cmds)
+        _ => {}
+    }
+    .None
+}
+priv fn menu_input(move e: ui.InputEvent) -> ui.Reply<Msg> {
+    match e.kind {
+        .Key { key, .. } => {
+            if key is .F { n: 10 } { return .Send(.MenuClose) }
+            if e.mods.opt && key is .Char { ch } {
+                let id: u8 = match ch { 102 | 70 => 1, 101 | 69 => 2, 118 | 86 => 3, 111 | 79 => 4, _ => 0 }
+                if id != 0 { return .Send(.Menu { id }) }
+            }
+            if shortcut(key, e.mods) is .Some(command) { return .Send(.Command { command }) }
+            .Send(.MenuKey { key })
+        }
+        .Text { .. } | .Composing { .. } | .Wheel { .. } => .Take
+        _ => .Pass
+    }
+}
+fn menubar(s: State, mut v: ui.View<Msg>) {
+    let p = palette(s.design)
+    let labels = ["File", "Edit", "View", "Format"]
+    let keys = ["file", "edit", "view", "format"]
+    let widths = [60.0f32, 90.0, 70.0, 70.0]
+    let muted = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+    v.row("menubar", ui.Box { h: .Fixed { pt: 34.0 }, gap: 4.0, align: .Center }) { mut v =>
+        for i in 0..4u64 {
+            let selected = s.menu.to_u64() == i + 1
+            let style = v.style(ui.Style {
+                bg: .Some(if selected { p.selection } else { p.bg }), color: .Some(p.text)
+                hover_bg: .Some(p.hover), pressed_bg: .Some(p.selection), radius: p.radius
+                pad: ui.Insets.xy(8.0, 6.0), font: ui.Font.sized(13.0, ui.FACE_REGULAR)
+            })
+            v.button_box(keys[i], labels[i], .Fixed { pt: widths[i] }, .Fixed { pt: 32.0 }, style, .Menu { id: (i + 1).to_u8() })
+            v.on_input { move e =>
+                if e.kind is .Move && s.menu != 0 && !selected { .Send(.Menu { id: (i + 1).to_u8() }) } else { .Pass }
+            }
+        }
+        v.space()
+        v.text("backend", "Scab / Blood-UI", muted)
+    }
+}
+priv fn menu_row_y(items: [MenuItem], row: u64) -> f32 {
+    let y: f32 = 4.0
+    for i in 0..std.num.min(row, items.len()) { y += if items[i].action is .Separator { 8.0 } else { 28.0 } }
+    y
+}
+priv fn menu_height(items: [MenuItem]) -> f32 { menu_row_y(items, items.len()) + 4.0 }
+fn menu_panel_x(menu: u8, width: f32) -> f32 {
+    let x: f32 = match menu { 1 => 8.0, 2 => 72.0, 3 => 166.0, _ => 240.0 }
+    std.num.clamp(x, 8.0, std.num.max(8.0, width - 248.0))
+}
+priv fn menu_panel(s: State, id: u8, x: f32, y: f32, mut v: ui.View<Msg>) {
+    let p = palette(s.design)
+    let items = menu_entries(id)
+    let row = if id == s.menu { s.menu_row } else { s.submenu_row }
+    let placement = v.style(ui.Style { overlay: true, blocks_input: false, pad: ui.Insets { left: x, top: y, specified: true } })
+    let panel = v.style(ui.Style {
+        bg: .Some(p.surface), border: .Some(p.border), border_w: 1.0, radius: p.radius
+        pad: ui.Insets.all(4.0), overlay: true, blocks_input: true
+    })
+    v.col("position-$id", ui.Box { h: .Fill, style: placement }) { mut v =>
+        v.col("panel", ui.Box { w: .Fixed { pt: 240.0 }, h: .Hug, style: panel }) { mut v =>
+            v.on_click(.MenuClose)
+            for i in 0..items.len() {
+                let item = items[i]
+                if item.action is .Separator {
+                    let style = v.style(ui.Style { bg: .Some(p.border) })
+                    v.col_ix(i, ui.Box { h: .Fixed { pt: 8.0 }, justify: .Center }) { mut v =>
+                        v.rect("line", ui.Box { h: .Fixed { pt: 1.0 }, style })
+                    }
+                } else {
+                    let style = v.style(ui.Style {
+                        bg: .Some(if row == i { p.selection } else { p.surface }), color: .Some(p.text)
+                        hover_bg: .Some(p.hover), pressed_bg: .Some(p.selection), radius: p.radius
+                        pad: ui.Insets.xy(6.0, 4.0), font: ui.Font.sized(13.0, ui.FACE_REGULAR)
+                    })
+                    let label = v.style(ui.Style { color: .Some(p.text), font: ui.Font.sized(13.0, ui.FACE_REGULAR), inherit_hover: true })
+                    let muted = v.style(ui.Style { color: .Some(p.muted), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+                    v.row_ix(i, ui.Box { h: .Fixed { pt: 28.0 }, gap: 4.0, align: .Center, style }) { mut v =>
+                        v.on_click(.MenuPick { id, row: i })
+                        v.text_box("mark", if menu_checked(s, item.action) { "✓" } else { "" }, .Fixed { pt: 16.0 }, .Fill, label)
+                        v.text("label", item.label, label)
+                        v.space()
+                        v.text("shortcut", if item.action is .Submenu { .. } { "›" } else { item.shortcut }, muted)
+                    }
+                    v.on_input { move e =>
+                        let open_child = id == s.menu && item.action is .Submenu { id: child } && s.submenu != child
+                        if e.kind is .Move && (row != i || open_child) { .Send(.MenuHover { id, row: i }) } else { .Pass }
+                    }
+                    v.describe(if menu_checked(s, item.action) { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, item.shortcut)
+                }
+            }
+        }
+    }
+}
+fn menus(s: State, mut v: ui.View<Msg>) {
+    if s.menu == 0 || !(s.modal is .None) || !s.app.error.is_empty() { return }
+    let overlay = v.style(ui.Style { overlay: true, blocks_input: true })
+    let clear = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
+    let frame = v.style(ui.Style { pad: ui.Insets.all(8.0) })
+    let x = menu_panel_x(s.menu, v.width())
+    let entries = menu_entries(s.menu)
+    v.stack("menus", ui.Box { h: .Fill, style: overlay }) { mut v =>
+        v.rect("backdrop", ui.Box { h: .Fill, style: clear })
+        v.on_click(.MenuClose)
+        v.decorative()
+        v.col("header", ui.Box { style: frame }) { mut v => menubar(s, mut v) }
+        menu_panel(s, s.menu, x, 46.0, mut v)
+        if s.submenu != 0 {
+            let child = menu_entries(s.submenu)
+            let sx = if x + 480.0 <= v.width() - 8.0 { x + 240.0 }
+                else if x >= 248.0 { x - 240.0 } else { std.num.max(8.0, v.width() - 248.0) }
+            let sy = std.num.clamp(46.0 + menu_row_y(entries, s.menu_row), 46.0, std.num.max(46.0, v.height() - menu_height(child) - 8.0))
+            menu_panel(s, s.submenu, sx, sy, mut v)
+        }
+    }
+    v.on_input { move e => menu_input(move e) }
+}

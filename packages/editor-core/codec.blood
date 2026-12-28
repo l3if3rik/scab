@@ -1,0 +1,114 @@
+namespace scab.core
+
+@derive(Copy, Eq)
+pub enum Encoding { Utf8, Utf16Le, Utf16Be, Windows1252 }
+@derive(Copy, Eq)
+pub enum Eol { CrLf, Lf, Cr }
+@derive(Copy, Eq)
+pub struct Format {
+    encoding: Encoding = .Utf8
+    bom: bool = false
+    eol: Eol = .CrLf
+    mixed: bool = false
+}
+@derive(Copy, Eq, Show)
+pub enum CodecError { InvalidText, NotRepresentable, MixedLines }
+pub struct Decoded { text: str, format: Format }
+
+priv const CP1252: [u32; 32] = [
+    0x20ac, 0x81, 0x201a, 0x192, 0x201e, 0x2026, 0x2020, 0x2021,
+    0x2c6, 0x2030, 0x160, 0x2039, 0x152, 0x8d, 0x17d, 0x8f,
+    0x90, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014,
+    0x2dc, 0x2122, 0x161, 0x203a, 0x153, 0x9d, 0x17e, 0x178,
+]
+
+pub fn encoding_name(e: Encoding) -> str {
+    match e { .Utf8 => "UTF-8", .Utf16Le => "UTF-16 LE", .Utf16Be => "UTF-16 BE", .Windows1252 => "Windows-1252" }
+}
+pub fn eol_name(e: Eol) -> str { match e { .CrLf => "CRLF", .Lf => "LF", .Cr => "CR" } }
+
+pub fn normalize_newlines(text: str) -> str { text.replace("\r\n", "\n").replace("\r", "\n") }
+
+pub fn decode(bytes: [u8], forced: Option<Encoding>) -> Decoded fails { CodecError } {
+    let encoding = forced ?? .Utf8
+    let skip: u64 = 0
+    let bom = false
+    if bytes.len() >= 3 && bytes[0] == 239 && bytes[1] == 187 && bytes[2] == 191 {
+        if forced.is_none() || encoding == .Utf8 { encoding = .Utf8; skip = 3; bom = true }
+    } else if bytes.len() >= 2 && bytes[0] == 255 && bytes[1] == 254 {
+        if forced.is_none() || encoding == .Utf16Le { encoding = .Utf16Le; skip = 2; bom = true }
+    } else if bytes.len() >= 2 && bytes[0] == 254 && bytes[1] == 255 {
+        if forced.is_none() || encoding == .Utf16Be { encoding = .Utf16Be; skip = 2; bom = true }
+    }
+    let text: str = ""
+    match encoding {
+        .Utf8 => text = std.text.from_utf8_slice(bytes[skip..bytes.len()]) catch { std.Malformed {} => fail .InvalidText }
+        .Utf16Le | .Utf16Be => {
+            if (bytes.len() - skip) % 2 != 0 { fail .InvalidText }
+            let units: Vec<u16> = []
+            let at = skip
+            while at < bytes.len() {
+                let a = bytes[at].to_u16()
+                let b = bytes[at + 1].to_u16()
+                units.push(if encoding == .Utf16Le { a | (b << 8) } else { (a << 8) | b })
+                at += 2
+            }
+            text = std.utf16.utf16_to_utf8_strict(units) catch { std.Malformed {} => fail .InvalidText }
+        }
+        .Windows1252 => {
+            for byte in bytes {
+                let c: u32 = if byte >= 128 && byte < 160 { CP1252[(byte - 128).to_u64()] } else { byte.to_u32() }
+                std.text.push_char(mut text, std.text.Char(c))
+            }
+        }
+    }
+    for c in text.chars() { if c == 0 { fail .InvalidText } }
+    let crlf: u64 = 0
+    let lf: u64 = 0
+    let cr: u64 = 0
+    let at: u64 = 0
+    while at < text.len() {
+        let c = text.byte(at)
+        if c == 13 {
+            if at + 1 < text.len() && text.byte(at + 1) == 10 { crlf += 1; at += 1 } else { cr += 1 }
+        } else if c == 10 { lf += 1 }
+        at += 1
+    }
+    let kinds: u64 = (if crlf > 0 { 1 } else { 0 }) + (if lf > 0 { 1 } else { 0 }) + (if cr > 0 { 1 } else { 0 })
+    let eol: Eol = if lf > crlf && lf >= cr { .Lf } else if cr > crlf && cr > lf { .Cr } else { .CrLf }
+    Decoded { text: normalize_newlines(text), format: Format { encoding, bom, eol, mixed: kinds > 1 } }
+}
+
+pub fn encode(text: str, format: Format) -> Vec<u8> fails { CodecError } {
+    if format.mixed { fail .MixedLines }
+    let eol = match format.eol { .CrLf => "\r\n", .Lf => "\n", .Cr => "\r" }
+    let normalized = text.replace("\n", eol)
+    let bytes: Vec<u8> = []
+    match format.encoding {
+        .Utf8 => {
+            if format.bom { bytes.push(239); bytes.push(187); bytes.push(191) }
+            for byte in std.bytes.of_str(normalized) { bytes.push(byte) }
+        }
+        .Utf16Le | .Utf16Be => {
+            let little = format.encoding == .Utf16Le
+            if format.bom { bytes.push(if little { 255 } else { 254 }); bytes.push(if little { 254 } else { 255 }) }
+            for unit in std.utf16.utf8_to_utf16(normalized) {
+                let lo = (unit & 255).to_u8()
+                let hi = (unit >> 8).to_u8()
+                bytes.push(if little { lo } else { hi })
+                bytes.push(if little { hi } else { lo })
+            }
+        }
+        .Windows1252 => {
+            for c in normalized.chars() {
+                if c < 128 || (c >= 160 && c <= 255) { bytes.push(c.to_u8()); continue }
+                let found = false
+                for i in 0..32 {
+                    if CP1252[i] == c { bytes.push((i + 128).to_u8()); found = true; break }
+                }
+                if !found { fail .NotRepresentable }
+            }
+        }
+    }
+    move bytes
+}

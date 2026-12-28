@@ -1,0 +1,68 @@
+namespace scab.core
+
+/// Toolkit-independent document. Text and offsets use UTF-8.
+pub struct Document {
+    priv value: str
+    priv baseline: str
+    priv version: u64 = 0
+}
+
+pub fn Document.new(move text: str) -> Document {
+    let baseline = text.clone()
+    Document { value: move text, baseline: move baseline }
+}
+
+pub fn Document.text(d: Document) -> view str from { d } { d.value }
+pub fn Document.revision(d: Document) -> u64 { d.version }
+pub fn Document.modified(d: Document) -> bool { d.value != d.baseline }
+pub fn Document.copy_text(d: Document) -> str { d.value.clone() }
+
+pub fn Document.replace(mut d: Document, start: u64, end: u64, text: str) -> str {
+    let removed: str = d.value[start..end].clone()
+    let next: str = d.value[0..start].clone()
+    next.push(text)
+    next.push(d.value[end..d.value.len()])
+    d.set_text(move next)
+    move removed
+}
+
+/// A no-op replacement does not advance the text revision.
+pub fn Document.set_text(mut d: Document, move text: str) {
+    if d.value == text { return }
+    d.value = move text
+    d.version += 1
+}
+
+/// Starts a clean document; revision remains monotonic across resets.
+pub fn Document.reset(mut d: Document, move text: str) {
+    d.baseline = text.clone()
+    d.set_text(move text)
+}
+
+pub enum Action {
+    Insert { text: str }
+    Backspace
+    Clear
+}
+
+/// Starter editor: input is appended; backspace removes one Unicode scalar.
+pub fn Document.apply(mut d: Document, move action: Action) {
+    match move action {
+        .Insert { text } => {
+            let next = d.value.clone()
+            next.push(text)
+            d.set_text(move next)
+        }
+        .Backspace => {
+            if d.value.is_empty() { return }
+            let end = d.value.floor_char_boundary(d.value.len() - 1)
+            let next = d.value[0..end].clone()
+            d.set_text(move next)
+        }
+        .Clear => d.set_text("")
+    }
+}
+
+pub fn example_text() -> str {
+    "Welcome to Scab!\nOne shared Blood core, two frontends.\nAccented characters: äöü ÄÖÜ ß — Unicode: 🙂\n\nContinue typing here: "
+}

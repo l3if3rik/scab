@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>Scab — Four FLTK Themes</title>
+<style>
+:root{font-family:"Segoe UI",Arial,sans-serif;color:#262d26;background:#f3f3f0;font-synthesis:none;line-height:1.5;font-size:14px}
+*{box-sizing:border-box}body{margin:0}button,input,textarea{font:inherit}button{cursor:pointer;color:inherit}button:disabled{cursor:default}button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid #3568cf;outline-offset:3px}[hidden]{display:none!important}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+.page{max-width:1400px;margin:auto;padding:30px clamp(16px,4vw,64px) 36px}.masthead{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-bottom:24px;border-bottom:1px solid #d9dcd7}
+.brand{display:flex;gap:10px;align-items:center;text-decoration:none;color:inherit;font-size:19px;letter-spacing:-.6px;font-weight:700}.brand-mark{display:grid;place-items:center;width:29px;height:29px;border:1px solid #242a32;border-radius:7px;background:#242a32;color:white;font:600 19px Georgia,serif}.edition{font-size:10px;font-weight:600;letter-spacing:1.2px;text-transform:uppercase;color:#737972}
+.intro{display:flex;align-items:flex-end;justify-content:space-between;gap:30px;padding:30px 0 26px}.eyebrow{font-size:10px;letter-spacing:1.6px;text-transform:uppercase;font-weight:700;color:#6d756b;margin:0 0 9px}h1{font-size:clamp(27px,3.7vw,43px);font-weight:580;line-height:1.15;letter-spacing:-1.6px;margin:0}.intro p:last-child{color:#687067;margin:11px 0 0}.intro-note{flex:none;text-align:right;font-size:11px;color:#70766d;line-height:1.7}.intro-note strong{color:#3a4238;font-weight:600}
+.theme-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:28px}.theme-tab{padding:13px 14px 12px;border:1px solid #d1d6cf;border-radius:9px;background:#fafbf8;text-align:left;display:grid;grid-template-columns:43px minmax(0,1fr);gap:12px;align-items:center;position:relative;min-height:78px;transition:border-color .14s,background .14s}.theme-tab:hover{border-color:#8c9688}.theme-tab[aria-selected="true"]{border-color:#303b2d;box-shadow:0 0 0 1px #303b2d;background:white}.theme-tab[aria-selected="true"]::after{content:"✓";position:absolute;right:10px;top:7px;color:#3b4c34;font-size:11px}.theme-name{display:block;font-size:13px;font-weight:650}.theme-description{display:block;color:#747a70;font-size:11px;margin-top:2px}
+.mini{display:block;height:40px;border:1px solid var(--mini-border);border-radius:3px;background:var(--mini-bg);padding:9px 5px 5px;position:relative;overflow:hidden}.mini::before{content:"";position:absolute;left:0;right:0;top:0;height:5px;background:var(--mini-border);opacity:.55}.mini i{display:block;width:90%;height:2px;margin:3px 0;background:var(--mini-text);opacity:.5}.mini i:nth-child(2){width:60%}.mini b{display:block;width:14px;height:5px;border-radius:1px;background:var(--mini-accent);margin-top:5px}
+.stage{display:grid;grid-template-columns:minmax(0,1fr) 232px;gap:25px;align-items:start}.stage-main{min-width:0}.stage-caption{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;min-height:30px}.stage-label{display:flex;align-items:center;gap:10px;font-size:11px;color:#71796d}.stage-label strong{font-size:13px;color:#2f392c;font-weight:650}.stage-label i{width:22px;height:1px;background:#b8c0b2}.gallery-button{display:inline-flex;gap:7px;align-items:center;background:white;border:1px solid #c7cec2;border-radius:5px;padding:6px 10px;font-size:11px;font-weight:600;white-space:nowrap}.gallery-button:hover{border-color:#687760;background:#f9fbf6}.gallery-button svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.4}
+/* FLTK-compatible tokens. The simulated OS title bar deliberately stays neutral. */
+.themed{--bg:#f0f3f7;--surface:#fff;--text:#243042;--muted:#657083;--border:#c9d1dc;--accent:#285cce;--on-accent:#fff;--hover:#e2e9f4;--selection:#dbe6fb;--radius:4px;--control:32px;--button:#f8fafd;--line:#e2e7ef;--font:"Segoe UI",Arial,sans-serif;font:13px/1.4 var(--font);color:var(--text);color-scheme:light}
+.themed[data-theme="graphite"]{--bg:#20252b;--surface:#272d35;--text:#e7edf5;--muted:#acb6c5;--border:#4b5665;--accent:#91c2ff;--on-accent:#13263e;--hover:#364352;--selection:#435d7c;--button:#303843;--line:#3c4552;color-scheme:dark}
+.themed[data-theme="paper"]{--bg:#efebdf;--surface:#faf7ee;--text:#37382e;--muted:#6e705e;--border:#bfbda9;--accent:#606e39;--on-accent:#fff;--hover:#e3e3cf;--selection:#dce2c5;--radius:2px;--control:34px;--button:#f5f2e7;--line:#dedacb}
+.themed[data-theme="classic"]{--bg:#d8d8d8;--surface:#fff;--text:#1d1d1d;--muted:#535353;--border:#858585;--accent:#244992;--on-accent:#fff;--hover:#c3cce0;--selection:#d7e2fa;--radius:0px;--control:28px;--button:#d8d8d8;--line:#b7b7b7;--font:Tahoma,"Segoe UI",Arial,sans-serif}
+.themed ::selection{background:var(--selection);color:var(--text)}.themed :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.app-window{border:1px solid #b9bfc6;border-radius:7px;overflow:hidden;box-shadow:0 10px 30px #1d27290a;background:var(--bg)}.window-chrome{height:34px;background:#f1f2f3;border-bottom:1px solid #cdd2d7;display:flex;align-items:center;justify-content:space-between;padding-left:12px;color:#343a43;font:11px "Segoe UI",Arial,sans-serif;user-select:none}.window-title{display:flex;gap:8px;align-items:center;min-width:0}.window-title-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.document-icon{width:10px;height:13px;border:1px solid #76818e;background:white;position:relative;flex:none}.document-icon::after{content:"";position:absolute;left:2px;top:4px;width:4px;height:1px;background:#aeb8c4;box-shadow:0 3px #aeb8c4}.window-actions{display:flex;align-self:stretch;flex:none;margin-left:10px}.window-actions span{width:35px;display:grid;place-items:center;font-size:14px}.window-actions span:last-child{font-size:18px}.app-client{background:var(--bg);min-width:0}
+.menubar{display:flex;position:relative;padding:3px 6px;gap:2px;border-bottom:1px solid var(--line);min-height:31px;flex-wrap:wrap}.menu-root{position:relative}.menu-trigger{display:block;border:0;background:transparent;color:var(--text);border-radius:var(--radius);padding:5px 9px;font-size:12px;min-height:26px}.menu-trigger:hover,.menu-trigger[aria-expanded="true"]{background:var(--hover)}.dropdown{position:absolute;z-index:5;top:calc(100% + 4px);left:0;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);padding:4px;min-width:212px;box-shadow:2px 4px 0 #00000012}.dropdown-item{width:100%;display:flex;align-items:center;justify-content:space-between;gap:24px;background:none;color:var(--text);border:0;text-align:left;border-radius:var(--radius);padding:6px 9px;min-height:30px;font-size:12px;white-space:nowrap}.dropdown-item:hover,.dropdown-item:focus-visible{background:var(--accent);color:var(--on-accent)}.dropdown-item:focus-visible{outline-offset:-2px}.dropdown-item kbd{font:10px var(--font);opacity:.75}.dropdown-item:disabled{opacity:.4}.menu-separator{height:1px;background:var(--border);margin:4px 5px}
+.toolbar{padding:10px 12px;display:flex;align-items:center;gap:7px;flex-wrap:wrap;border-bottom:1px solid var(--line)}.toolbar-divider{width:1px;height:20px;background:var(--border);margin:0 3px}.toolbar-spacer{flex:1}.ui-button{display:inline-flex;justify-content:center;align-items:center;gap:7px;background:var(--button);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);padding:5px 11px;min-height:var(--control);font:inherit;line-height:18px;white-space:nowrap;user-select:none}.ui-button svg{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}.ui-button:hover:not(:disabled){background:var(--hover);border-color:var(--accent)}.ui-button:active:not(:disabled),.ui-button.is-pressed{background:var(--selection)}.ui-button.primary{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}.ui-button.primary:hover:not(:disabled){filter:brightness(1.07)}.ui-button.primary:active:not(:disabled){filter:brightness(.94)}.ui-button:disabled{opacity:.43}.themed[data-theme="classic"] .ui-button{padding-top:4px;padding-bottom:4px;border-color:white #707070 #707070 white;box-shadow:inset -1px -1px #a1a1a1,inset 1px 1px #ededed;min-width:62px;font-size:12px}.themed[data-theme="classic"] .ui-button:active:not(:disabled){border-color:#707070 white white #707070;box-shadow:none}.themed[data-theme="classic"] .ui-button.primary{box-shadow:inset 1px 1px #6482b6,inset -1px -1px #132b59}
+.check-label{display:flex;gap:7px;align-items:center;font-size:12px;white-space:nowrap}.check-label input{accent-color:var(--accent);width:13px;height:13px;margin:0;flex:none}.search-panel{display:grid;gap:8px;padding:12px;border-bottom:1px solid var(--border)}.field-row{display:grid;grid-template-columns:58px minmax(0,1fr) auto;gap:8px;align-items:center}.field-row>label{font-size:11px;color:var(--muted)}.ui-input{border:1px solid var(--border);border-radius:var(--radius);color:var(--text);background:var(--surface);padding:5px 9px;min-height:var(--control);width:100%;min-width:0;line-height:18px}.ui-input::placeholder{color:var(--muted);opacity:.85}.field-row .ui-button{min-width:110px;font-size:12px}.search-options{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-left:66px;flex-wrap:wrap}.field-hint{font-size:10px;color:var(--muted)}.themed[data-theme="classic"] .ui-input{padding-top:4px;padding-bottom:4px;border-color:#707070 white white #707070;box-shadow:inset 1px 1px #b3b3b3}
+.editor-area{background:var(--surface);position:relative}.editor{display:block;width:100%;height:282px;resize:vertical;min-height:190px;max-height:600px;border:0;border-radius:0;color:var(--text);background:var(--surface);padding:17px 18px;font:14px/1.75 Consolas,Menlo,"DejaVu Sans Mono",monospace;tab-size:4;scrollbar-color:var(--border) var(--surface);scrollbar-width:thin;outline-offset:-3px!important}.statusbar{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:30px;padding:6px 12px;border-top:1px solid var(--line);font-size:10px;color:var(--muted);flex-wrap:wrap}.status-left,.status-right{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.status-right span+span{border-left:1px solid var(--border);padding-left:12px}.dirty-state{display:inline-flex;align-items:center;gap:6px}.dirty-dot{width:5px;height:5px;border-radius:50%;background:var(--accent)}
+.stage-footnote{font-size:10px;color:#747c6e;margin:11px 0 0;display:flex;justify-content:space-between;gap:8px 14px;flex-wrap:wrap}.stage-footnote span{display:inline-flex;align-items:center;gap:5px}.quiet-dot{width:4px;height:4px;border-radius:50%;background:#8c9587;display:inline-block}
+.specs{padding-top:44px;min-width:0}.spec-number{font:11px Consolas,monospace;letter-spacing:1px;color:#8d9587}.specs h2{font-size:24px;font-weight:550;letter-spacing:-.7px;margin:4px 0 7px;line-height:1.2}.spec-description{font-size:12px;color:#6c7566;line-height:1.65;margin:0 0 17px}.measurements{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:23px}.measurement{font-size:10px;border:1px solid #d4dace;padding:3px 7px;border-radius:3px;color:#5c6755;background:#f9faf6}.section-label{font-size:10px;letter-spacing:1.2px;text-transform:uppercase;font-weight:650;color:#818a79;margin:0 0 10px}.palette{display:grid;gap:8px;margin-bottom:24px}.palette-item{display:grid;grid-template-columns:13px 1fr auto;gap:8px;align-items:center;font-size:11px;color:#525d4c}.swatch{height:12px;width:12px;border:1px solid #00000018;border-radius:3px}.palette-item code{font:10px Consolas,monospace;color:#7b8473}.component-preview{background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);padding:12px;display:grid;grid-template-columns:1fr 1fr;gap:9px}.component-preview .ui-button{padding-left:5px;padding-right:5px;font-size:11px;min-width:0;width:100%}.demo-focus{outline:2px solid var(--accent);outline-offset:2px}.component-caption{margin:9px 0 0;font-size:10px;color:#79816f;line-height:1.6}.component-result{min-height:17px;font-size:10px;color:#58684c;margin-top:5px}
+.implementation{margin-top:28px;border-top:1px solid #d4dacf;border-bottom:1px solid #d4dacf}.implementation summary{cursor:pointer;font-size:12px;font-weight:600;padding:15px 0;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:18px}.implementation summary::-webkit-details-marker{display:none}.implementation summary::after{content:"+";color:#6b7761;font-size:20px;line-height:1}.implementation[open] summary::after{content:"−"}.implementation-body{padding:2px 0 19px}.mapping{display:grid;grid-template-columns:1fr 1fr;gap:18px 30px}.mapping h3{font-size:11px;font-weight:650;margin:0 0 4px;color:#414e39}.mapping p{font-size:11px;line-height:1.7;color:#707965;margin:0}.mapping code{font:10px Consolas,monospace;color:#424e39}.system-note{font-size:11px;line-height:1.65;color:#66745a;padding:13px 0 0;margin:15px 0 0;border-top:1px solid #dce1d6}.page-footer{display:flex;justify-content:space-between;gap:18px;flex-wrap:wrap;color:#8a9280;font-size:10px;padding-top:20px}.page-footer strong{font-weight:600;color:#66745a}
+.preview-dialog{border:1px solid #8c959f;border-radius:6px;padding:0;max-width:min(450px,calc(100% - 32px));width:450px;background:var(--bg);color:var(--text);box-shadow:0 18px 70px #00000035;max-height:calc(100dvh - 32px);overflow:auto}.preview-dialog::backdrop{background:#161c2966}.dialog-content{padding:23px 24px 21px}.dialog-icon{width:31px;height:31px;margin-bottom:15px;border:1px solid var(--border);border-radius:var(--radius);display:grid;place-items:center;color:var(--accent);background:var(--surface)}.dialog-icon svg{height:18px;width:18px;stroke:currentColor;fill:none;stroke-width:1.4}.dialog-content h2{font-size:19px;font-weight:600;line-height:1.3;letter-spacing:-.4px;margin:0 0 9px}.dialog-content p{font-size:12px;color:var(--muted);line-height:1.7;margin:0}.dialog-document{display:flex;gap:9px;align-items:center;padding:11px;margin-top:19px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);font-size:12px}.dialog-document small{display:block;color:var(--muted);font-size:10px;margin-top:2px}.dialog-actions{padding:13px 18px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}.dialog-actions .ui-button{font-size:12px}.dialog-actions .discard{margin-right:auto}.dialog-chrome{background:#f1f2f3;color:#343a43;border-bottom:1px solid #cdd2d7;min-height:34px;display:flex;justify-content:space-between;align-items:center;padding:0 5px 0 13px;font:11px "Segoe UI",Arial,sans-serif}.dialog-close{background:none;color:#343a43;border:0;display:grid;place-items:center;width:28px;height:28px;font-size:20px}.dialog-close:hover{background:#e3e6e9}
+@media(min-width:1500px){.page{padding-top:39px}.editor{height:320px}}
+@media(max-width:1100px){.stage{grid-template-columns:minmax(0,1fr)}.specs{padding-top:0;display:grid;grid-template-columns:1fr 1fr;gap:18px 30px}.spec-intro{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;column-gap:30px}.spec-intro h2{grid-column:1}.spec-description{grid-column:2;grid-row:1/4;margin:0}.measurements{margin-bottom:0}.palette{margin-bottom:0}.component-caption{max-width:300px}.implementation{margin-top:23px}}
+@media(max-width:680px){.page{padding-top:19px}.masthead{padding-bottom:18px}.intro{padding:25px 0 23px}.intro-note{display:none}h1{letter-spacing:-1px}.theme-tabs{grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:22px;gap:8px}.theme-tab{padding:10px;min-height:70px;grid-template-columns:34px 1fr;gap:8px}.mini{height:35px;padding:8px 4px 4px}.theme-name{font-size:12px}.theme-description{font-size:10px}.stage-caption{gap:7px}.stage-label{gap:6px}.field-hint{display:none}.field-row{grid-template-columns:50px minmax(0,1fr) auto;gap:6px}.field-row .ui-button{min-width:84px;padding-left:7px;padding-right:7px;font-size:11px}.search-options{padding-left:56px}.toolbar{padding:9px;gap:5px}.toolbar .ui-button{font-size:12px;padding:4px 8px}.toolbar-divider{margin:0}.check-label{font-size:11px}.editor{padding:14px 12px;height:280px;font-size:13px}.specs{gap:18px}.spec-intro{display:block}.spec-description{margin:7px 0 12px}.mapping{grid-template-columns:1fr}.page-footer{font-size:9px}.statusbar{gap:5px;padding:6px 9px}.status-left,.status-right{gap:8px}.status-right span+span{padding-left:8px}}
+@media(max-width:420px){.edition{font-size:9px;letter-spacing:.6px}.stage-label i,.stage-label>span:last-child{display:none}.window-actions span{width:26px}.menubar{padding:3px}.menu-trigger{padding:5px 7px;font-size:11px}.toolbar-spacer,.toolbar-divider{display:none}.toolbar .check-label{margin-left:auto}.field-row{grid-template-columns:minmax(0,1fr) auto}.field-row>label{grid-column:1/-1}.search-panel{gap:9px;padding:10px}.search-options{padding-left:0}.specs{grid-template-columns:1fr}.spec-intro{grid-column:auto}.measurements{margin-top:12px}.component-preview{max-width:280px}.dialog-content{padding:18px}.dialog-actions{padding:11px;gap:6px}.dialog-actions .ui-button{font-size:11px;padding:5px 8px}.dropdown{min-width:190px}.dropdown-item{gap:12px;padding:6px 7px;font-size:11px}.dropdown-item kbd{font-size:9px}.status-right{width:100%;justify-content:flex-end}.theme-tab[aria-selected="true"]::after{right:7px;top:4px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media(pointer:coarse){.gallery-button,.theme-tab{min-height:44px}.menu-trigger{min-height:36px}.dropdown-item{min-height:40px}.ui-button{min-height:max(var(--control),36px)}.ui-input{font-size:16px}.check-label{min-height:32px}}
+</style>
+</head>
+<body>
+<div class="page">
+<header class="masthead"><a class="brand" href="#top" aria-label="Scab Theme Gallery"><span class="brand-mark" aria-hidden="true">s</span>scab</a><div class="edition">Design Study / FLTK 1.4.5</div></header>
+<main id="top">
+<section class="intro" aria-labelledby="page-title"><div><p class="eyebrow">Interface &amp; Controls</p><h1 id="page-title">Four themes for Scab.</h1><p>The same tools. Four approaches to color, outlines, and spacing.</p></div><div class="intro-note"><strong>Try it out</strong><br>Menus, text fields, and dialogs</div></section>
+<div class="theme-tabs" role="tablist" aria-label="Choose a theme">
+<button class="theme-tab" type="button" id="tab-clear" role="tab" aria-selected="true" aria-controls="design-panel" data-choice="clear"><span class="mini" style="--mini-bg:#fff;--mini-border:#cad2db;--mini-text:#243042;--mini-accent:#285cce" aria-hidden="true"><i></i><i></i><b></b></span><span><span class="theme-name">01 · Clear</span><span class="theme-description">Light &amp; uncluttered</span></span></button>
+<button class="theme-tab" type="button" id="tab-graphite" role="tab" aria-selected="false" aria-controls="design-panel" data-choice="graphite"><span class="mini" style="--mini-bg:#272d35;--mini-border:#4b5665;--mini-text:#e7edf5;--mini-accent:#91c2ff" aria-hidden="true"><i></i><i></i><b></b></span><span><span class="theme-name">02 · Graphite</span><span class="theme-description">Dark &amp; high contrast</span></span></button>
+<button class="theme-tab" type="button" id="tab-paper" role="tab" aria-selected="false" aria-controls="design-panel" data-choice="paper"><span class="mini" style="--mini-bg:#faf7ee;--mini-border:#bfbda9;--mini-text:#37382e;--mini-accent:#606e39" aria-hidden="true"><i></i><i></i><b></b></span><span><span class="theme-name">03 · Paper</span><span class="theme-description">Warm &amp; understated</span></span></button>
+<button class="theme-tab" type="button" id="tab-classic" role="tab" aria-selected="false" aria-controls="design-panel" data-choice="classic"><span class="mini" style="--mini-bg:#fff;--mini-border:#858585;--mini-text:#1d1d1d;--mini-accent:#244992" aria-hidden="true"><i></i><i></i><b></b></span><span><span class="theme-name">04 · Classic</span><span class="theme-description">Compact &amp; familiar</span></span></button>
+</div>
+<section id="design-panel" role="tabpanel" aria-labelledby="tab-clear">
+<div class="stage">
+<div class="stage-main">
+<div class="stage-caption"><div class="stage-label"><strong id="stage-name">01 / Clear</strong><i aria-hidden="true"></i><span>Interactive window preview</span></div><button class="gallery-button" type="button" id="show-dialog"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1"></rect><path d="M2 6h12M5 10h2m2 0h2"></path></svg>Show Dialog</button></div>
+<div class="app-window themed" data-theme="clear" id="prototype" aria-label="Scab Editor Preview">
+<div class="window-chrome"><span class="window-title"><i class="document-icon" aria-hidden="true"></i><span class="window-title-text" id="window-title">* Notes.txt — Scab</span></span><span class="window-actions" aria-hidden="true"><span>−</span><span>□</span><span>×</span></span></div>
+<div class="app-client">
+<nav class="menubar" role="menubar" aria-label="Editor menu">
+<div class="menu-root"><button class="menu-trigger" type="button" id="menu-file-trigger" role="menuitem" aria-haspopup="menu" aria-expanded="false" aria-controls="menu-file" data-menu="file">File</button><div class="dropdown" id="menu-file" role="menu" aria-labelledby="menu-file-trigger" hidden><button class="dropdown-item" type="button" role="menuitem" data-action="new"><span>New</span><kbd>Ctrl+N</kbd></button><button class="dropdown-item" type="button" role="menuitem" data-action="open"><span>Open Example</span><kbd>Ctrl+O</kbd></button><div class="menu-separator" role="separator"></div><button class="dropdown-item" type="button" role="menuitem" data-action="save"><span>Save</span><kbd>Ctrl+S</kbd></button><button class="dropdown-item" type="button" role="menuitem" data-action="dialog"><span>Save Dialog…</span></button><div class="menu-separator" role="separator"></div><button class="dropdown-item" type="button" role="menuitem" disabled><span>Recent Files</span></button></div></div>
+<div class="menu-root"><button class="menu-trigger" type="button" id="menu-edit-trigger" role="menuitem" aria-haspopup="menu" aria-expanded="false" aria-controls="menu-edit" data-menu="edit">Edit</button><div class="dropdown" id="menu-edit" role="menu" aria-labelledby="menu-edit-trigger" hidden><button class="dropdown-item" type="button" role="menuitem" data-action="select-all"><span>Select All</span><kbd>Ctrl+A</kbd></button><div class="menu-separator" role="separator"></div><button class="dropdown-item" type="button" role="menuitem" data-action="find"><span>Find…</span><kbd>Ctrl+F</kbd></button><button class="dropdown-item" type="button" role="menuitem" data-action="replace"><span>Replace…</span><kbd>Ctrl+H</kbd></button></div></div>
+<div class="menu-root"><button class="menu-trigger" type="button" id="menu-view-trigger" role="menuitem" aria-haspopup="menu" aria-expanded="false" aria-controls="menu-view" data-menu="view">View</button><div class="dropdown" id="menu-view" role="menu" aria-labelledby="menu-view-trigger" hidden><button class="dropdown-item" type="button" role="menuitemcheckbox" aria-checked="true" data-action="wrap" id="menu-wrap"><span>✓ Soft Wrap</span></button><button class="dropdown-item" type="button" role="menuitemcheckbox" aria-checked="true" data-action="search-panel" id="menu-search-panel"><span>✓ Search Bar</span></button><div class="menu-separator" role="separator"></div><button class="dropdown-item" type="button" role="menuitem" data-action="reset"><span>Reset Preview</span></button></div></div>
+</nav>
+<div class="toolbar" role="toolbar" aria-label="File actions">
+<button class="ui-button" type="button" data-action="new"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9 1.5H3v13h10v-9zm0 0v4h4M5.5 9h5M8 6.5v5"></path></svg>New</button>
+<button class="ui-button" type="button" data-action="open"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 5V3h5l1.5 2h6v2M1.5 6.5h13l-2 7h-11z"></path></svg>Open…</button>
+<span class="toolbar-divider" aria-hidden="true"></span><button class="ui-button primary" type="button" data-action="save"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 1.5h10l2 2v11H2zM5 1.5V6h6V1.5M5 14.5V9h6v5.5"></path></svg>Save</button><span class="toolbar-spacer"></span><label class="check-label"><input id="softwrap" type="checkbox" checked>Soft Wrap</label>
+</div>
+<section class="search-panel" id="search-panel" aria-label="Find and Replace">
+<div class="field-row"><label for="find-query">Find</label><input class="ui-input" id="find-query" type="text" value="Editor" spellcheck="false" autocomplete="off"><button class="ui-button" type="button" data-action="find-next">Find Next</button></div>
+<div class="field-row"><label for="replacement">Replace</label><input class="ui-input" id="replacement" type="text" placeholder="Replace with…" spellcheck="false" autocomplete="off"><button class="ui-button" type="button" data-action="replace-all">Replace All</button></div>
+<div class="search-options"><label class="check-label"><input id="match-case" type="checkbox">Match case</label><span class="field-hint" id="search-result" role="status" aria-live="polite">Literal search</span></div>
+</section>
+<div class="editor-area"><label class="sr-only" for="document">Edit Notes.txt</label><textarea class="editor" id="document" spellcheck="false" wrap="soft" aria-describedby="demo-note">Notes for a quiet workday
+
+A good editor gives text room to breathe.
+The interface is there when you need it.
+
+Today
+─────
+• Capture a thought
+• Develop an idea
+• Leave the rest for tomorrow
+
+This is a design preview for Scab.
+You can type, find, and replace text here.
+
+A longer paragraph shows how Soft Wrap works: text flows to the next visual line at the edge of the window without adding line breaks to the document.
+
+Small details matter
+───────────────────
+Readable type. Clear outlines.
+A visible focus ring. Room to work.
+
+Accented characters: ä ö ü Ä Ö Ü ß
+Unicode: Hello from Scab. 🙂
+
+The same text. A different character.
+</textarea></div>
+<div class="statusbar"><div class="status-left"><span class="dirty-state"><i class="dirty-dot" id="dirty-dot" aria-hidden="true"></i><span id="document-state">Unsaved</span></span><span id="cursor-position">Ln 1, Col 1</span></div><div class="status-right"><span>UTF-8</span><span>LF</span><span id="wrap-status">Soft Wrap</span></div></div>
+</div></div>
+<div class="stage-footnote" id="demo-note"><span><i class="quiet-dot" aria-hidden="true"></i>Interactive design preview · no file access</span><span>Window title bar: controlled by the operating system</span></div>
+</div>
+<aside class="specs" aria-label="Theme details">
+<div class="spec-intro"><span class="spec-number" id="spec-number">THEME 01</span><h2 id="spec-name">Clear</h2><p class="spec-description" id="spec-description">Light surfaces, a clear blue accent, and subtle outlines.</p><div class="measurements"><span class="measurement" id="radius-metric">4 px radius</span><span class="measurement" id="height-metric">32 px Controls</span></div></div>
+<section><h3 class="section-label">Palette</h3><div class="palette" id="palette"></div></section>
+<section><h3 class="section-label">Button states</h3><div class="component-preview themed" data-theme="clear" id="component-preview"><button class="ui-button primary" type="button" data-sample="Primary">Primary</button><button class="ui-button" type="button" data-sample="Secondary">Secondary</button><button class="ui-button demo-focus" type="button" data-sample="Focus" aria-describedby="focus-caption">Focus</button><button class="ui-button" type="button" disabled>Disabled</button></div><p class="component-caption" id="focus-caption">The focus ring shows keyboard focus.</p><div class="component-result" id="component-result" role="status" aria-live="polite"></div></section>
+</aside>
+</div>
+<details class="implementation"><summary>How to build this with FLTK<span class="sr-only"> — Implementation notes</span></summary><div class="implementation-body"><div class="mapping"><div><h3>Colors &amp; Typography</h3><p><code>color()</code>, <code>textcolor()</code>, <code>selection_color()</code> and <code>cursor_color()</code>; use <code>labelfont()</code> for interface labels and <code>textfont()</code> for editor text. Local system fonts, with no font downloads.</p></div><div><h3>Outlines &amp; Button Shapes</h3><p id="box-mapping"></p></div><div><h3>Spacing &amp; Layout</h3><p>Set label spacing with <code>horizontal_label_margin()</code> and <code>vertical_label_margin()</code>. Group layout and box insets provide space around text areas and controls. Editor area: approximately 16 px padding.</p></div><div><h3>Hover, Focus &amp; Icons</h3><p>FLTK controls retain their input behavior. Small custom <code>draw()</code> methods add hover fills, a 2 px focus ring, and simple line icons.</p></div></div><p class="system-note">All four themes can be implemented with FLTK 1.4.5. The preview shows an app-owned dialog. Window decorations and native file dialogs remain controlled by the operating system. The small window buttons shown here are illustrations.</p></div></details>
+</section>
+</main>
+<footer class="page-footer"><span><strong>Scab</strong> / Interface study</span><span>HTML preview · Does not modify the editor programs.</span></footer>
+</div>
+<dialog class="preview-dialog themed" id="save-dialog" data-theme="clear" aria-labelledby="dialog-title" aria-describedby="dialog-description">
+<div class="dialog-chrome"><span>Scab</span><button type="button" class="dialog-close" id="dialog-close" aria-label="Close dialog">×</button></div>
+<div class="dialog-content"><div class="dialog-icon" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M4 2h9l3 3v13H4zM12 2v4h4M7 10h6M7 13h4"></path></svg></div><h2 id="dialog-title">Save changes?</h2><p id="dialog-description">Your changes to “Notes.txt” have not been saved. Would you like to keep them?</p><div class="dialog-document"><i class="document-icon" aria-hidden="true"></i><div>Notes.txt<small>Text document · UTF-8</small></div></div></div>
+<div class="dialog-actions"><button class="ui-button discard" type="button" id="discard">Discard</button><button class="ui-button" type="button" id="cancel-dialog" autofocus>Cancel</button><button class="ui-button primary" type="button" id="confirm-save">Save</button></div>
+</dialog>
+<div class="sr-only" id="announcement" role="status" aria-live="polite"></div>
+<script>
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const themes = {
+    clear: { name:'Clear', number:'01', radius:4, height:32,
+      description:'Light surfaces, a clear blue accent, and subtle outlines. Calm without feeling cold.',
+      colors:[['Background','#F0F3F7'],['Text area','#FFFFFF'],['Text','#243042'],['Accent','#285CCE'],['Border','#C9D1DC']],
+      box:'Flat boxes with a thin outline; a custom box renderer registered with Fl::set_boxtype() provides the exact 4 px corner radius.' },
+    graphite: { name:'Graphite', number:'02', radius:4, height:32,
+      description:'Charcoal rather than black. Light text and a soft blue keep controls and focus easy to see.',
+      colors:[['Background','#20252B'],['Text area','#272D35'],['Text','#E7EDF5'],['Accent','#91C2FF'],['Border','#4B5665']],
+      box:'A custom palette on flat boxes. Thin outlines and 4 px corners use Fl::set_boxtype(); caret and selection colors are set explicitly.' },
+    paper: { name:'Paper', number:'03', radius:2, height:34,
+      description:'Paper-colored text areas and muted olive. More generous spacing, soft contrast, and fine edges.',
+      colors:[['Background','#EFEBDF'],['Text area','#FAF7EE'],['Text','#37382E'],['Accent','#606E39'],['Border','#BFBDA9']],
+      box:'Subtle 1 px outlines with custom 2 px corners. A shared theme configuration defines warm colors and generous spacing.' },
+    classic: { name:'Classic', number:'04', radius:0, height:28,
+      description:'Compact controls and familiar edges. Light and dark border lines give buttons a subtle raised appearance.',
+      colors:[['Background','#D8D8D8'],['Text area','#FFFFFF'],['Text','#1D1D1D'],['Accent','#244992'],['Border','#858585']],
+      box:'FL_UP_BOX for buttons, FL_DOWN_BOX for fields, and FL_FLAT_BOX for plain surfaces. Standard square boxes need no custom corner drawing.' }
+  };
+  const editor = $('document'), dialog = $('save-dialog');
+  const originalText = editor.value;
+  const tabs = Array.from(document.querySelectorAll('[data-choice]'));
+  const triggers = Array.from(document.querySelectorAll('[data-menu]'));
+  let activeMenu = null, pendingAction = null, dirty = true;
+  let dialogOpener = null, searchCursor = 0;
+
+  function announce(message) { $('announcement').textContent = message; }
+  function setDirty(value) {
+    dirty = value;
+    $('document-state').textContent = value ? 'Unsaved' : 'Saved';
+    $('dirty-dot').style.opacity = value ? '1' : '.3';
+    $('window-title').textContent = (value ? '* ' : '') + 'Notes.txt — Scab';
+  }
+  function updateCursor() {
+    const lines = editor.value.slice(0, editor.selectionStart).split('\n');
+    const last = lines[lines.length - 1];
+    const column = typeof Intl.Segmenter === 'function'
+      ? Array.from(new Intl.Segmenter('en-US', { granularity:'grapheme' }).segment(last)).length + 1
+      : Array.from(last).length + 1;
+    $('cursor-position').textContent = `Ln ${lines.length}, Col ${column}`;
+  }
+  function setTheme(key) {
+    if (!Object.prototype.hasOwnProperty.call(themes, key)) return;
+    const theme = themes[key];
+    document.querySelectorAll('.themed').forEach(el => { el.dataset.theme = key; });
+    tabs.forEach(tab => tab.setAttribute('aria-selected', String(tab.dataset.choice === key)));
+    $('design-panel').setAttribute('aria-labelledby', 'tab-' + key);
+    $('stage-name').textContent = `${theme.number} / ${theme.name}`;
+    $('spec-number').textContent = `THEME ${theme.number}`;
+    $('spec-name').textContent = theme.name;
+    $('spec-description').textContent = theme.description;
+    $('radius-metric').textContent = `${theme.radius} px radius`;
+    $('height-metric').textContent = `${theme.height} px Controls`;
+    $('box-mapping').textContent = theme.box;
+    $('palette').replaceChildren(...theme.colors.map(([name, color]) => {
+      const row = document.createElement('div'); row.className = 'palette-item';
+      const swatch = document.createElement('span'); swatch.className = 'swatch';
+      swatch.style.backgroundColor = color; swatch.setAttribute('aria-hidden','true');
+      const label = document.createElement('span'); label.textContent = name;
+      const hex = document.createElement('code'); hex.textContent = color;
+      row.append(swatch, label, hex); return row;
+    }));
+    $('component-result').textContent = '';
+    closeMenus();
+    announce(`Selected the ${theme.name} theme.`);
+  }
+  tabs.forEach((tab, index) => {
+    tab.addEventListener('click', () => setTheme(tab.dataset.choice));
+    tab.addEventListener('keydown', event => {
+      let next = index;
+      if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
+      else if (event.key === 'ArrowLeft') next = (index + tabs.length - 1) % tabs.length;
+      else if (event.key === 'Home') next = 0;
+      else if (event.key === 'End') next = tabs.length - 1;
+      else return;
+      event.preventDefault(); tabs[next].focus(); setTheme(tabs[next].dataset.choice);
+    });
+  });
+
+  function closeMenus(restoreFocus = false) {
+    const previous = activeMenu;
+    triggers.forEach(trigger => {
+      trigger.setAttribute('aria-expanded','false');
+      $('menu-' + trigger.dataset.menu).hidden = true;
+    });
+    activeMenu = null;
+    if (restoreFocus && previous) $('menu-' + previous + '-trigger').focus();
+  }
+  function openMenu(name, focusItem = false) {
+    closeMenus(); activeMenu = name;
+    $('menu-' + name).hidden = false;
+    $('menu-' + name + '-trigger').setAttribute('aria-expanded','true');
+    positionMenu(name);
+    if (focusItem) $('menu-' + name).querySelector('button:not(:disabled)').focus();
+  }
+  function positionMenu(name) {
+    const menu = $('menu-' + name);
+    menu.style.left = '0px';
+    const frame = $('prototype').getBoundingClientRect();
+    const rect = menu.getBoundingClientRect();
+    if (rect.right > frame.right - 4) menu.style.left = `${frame.right - 4 - rect.right}px`;
+  }
+  window.addEventListener('resize', () => { if (activeMenu) positionMenu(activeMenu); });
+  triggers.forEach((trigger, index) => {
+    trigger.addEventListener('click', () => activeMenu === trigger.dataset.menu ? closeMenus() : openMenu(trigger.dataset.menu));
+    trigger.addEventListener('keydown', event => {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault(); openMenu(trigger.dataset.menu, true);
+      } else if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+        event.preventDefault();
+        const next = triggers[(index + (event.key === 'ArrowRight' ? 1 : triggers.length - 1)) % triggers.length];
+        next.focus(); if (activeMenu) openMenu(next.dataset.menu);
+      }
+    });
+  });
+  document.querySelectorAll('.dropdown').forEach(menu => menu.addEventListener('keydown', event => {
+    const items = Array.from(menu.querySelectorAll('button:not(:disabled)'));
+    const current = items.indexOf(document.activeElement);
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      items[(current + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus();
+    } else if (event.key === 'Home' || event.key === 'End') {
+      event.preventDefault(); items[event.key === 'Home' ? 0 : items.length - 1].focus();
+    } else if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+      event.preventDefault(); const currentRoot = triggers.findIndex(t => t.dataset.menu === activeMenu);
+      openMenu(triggers[(currentRoot + (event.key === 'ArrowRight' ? 1 : triggers.length - 1)) % triggers.length].dataset.menu, true);
+    }
+  }));
+  document.addEventListener('pointerdown', event => { if (!event.target.closest('.menu-root')) closeMenus(); });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && activeMenu) { event.preventDefault(); closeMenus(true); }
+  });
+  function setWrap(checked) {
+    $('softwrap').checked = checked; editor.wrap = checked ? 'soft' : 'off';
+    $('wrap-status').textContent = checked ? 'Soft Wrap' : 'No Wrap';
+    $('menu-wrap').setAttribute('aria-checked',String(checked));
+    $('menu-wrap').firstElementChild.textContent = (checked ? '✓ ' : '') + 'Soft Wrap';
+  }
+  $('softwrap').addEventListener('change', event => setWrap(event.target.checked));
+  function showSearch(focusReplacement = false) {
+    $('search-panel').hidden = false;
+    $('menu-search-panel').setAttribute('aria-checked','true');
+    $('menu-search-panel').firstElementChild.textContent = '✓ Search Bar';
+    (focusReplacement ? $('replacement') : $('find-query')).focus();
+  }
+  function findMatches() {
+    const needle = $('find-query').value;
+    if (!needle) return [];
+    const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return Array.from(editor.value.matchAll(new RegExp(escaped, $('match-case').checked ? 'gu' : 'giu')));
+  }
+  function findNext() {
+    const matches = findMatches();
+    if (!matches.length) { $('search-result').textContent = $('find-query').value ? 'No matches' : 'Enter a search term'; return; }
+    const match = matches.find(item => item.index >= searchCursor) || matches[0];
+    editor.focus(); editor.setSelectionRange(match.index, match.index + match[0].length);
+    searchCursor = match.index + match[0].length;
+    $('search-result').textContent = `${matches.indexOf(match) + 1} of ${matches.length} matches`;
+    updateCursor();
+  }
+  function replaceAll() {
+    const matches = findMatches();
+    if (!matches.length) { $('search-result').textContent = $('find-query').value ? 'No matches' : 'Enter a search term'; return; }
+    const replacement = $('replacement').value;
+    let next = '', from = 0;
+    matches.forEach(match => { next += editor.value.slice(from, match.index) + replacement; from = match.index + match[0].length; });
+    editor.value = next + editor.value.slice(from); searchCursor = 0; setDirty(true); updateCursor();
+    $('search-result').textContent = `${matches.length} ${matches.length === 1 ? 'replacement' : 'replacements'}`;
+  }
+  function loadExample() {
+    editor.value = originalText; searchCursor = 0; setDirty(false);
+    editor.scrollTop = 0; editor.scrollLeft = 0; editor.setSelectionRange(0,0); updateCursor();
+  }
+  function savePreview() {
+    setDirty(false); announce('The preview is marked as saved. No file was written.');
+  }
+  function openDialog(pending = null, opener = document.activeElement) {
+    dialogOpener = opener.closest('.menu-root')?.querySelector('.menu-trigger') || opener;
+    closeMenus(); pendingAction = pending; dialog.showModal();
+  }
+  function closeDialog(choice) {
+    const next = pendingAction; pendingAction = null; dialog.close(choice);
+    if (choice !== 'cancel') {
+      if (choice === 'save') savePreview();
+      if (next === 'new') { editor.value = ''; setDirty(false); searchCursor = 0; updateCursor(); }
+      if (next === 'open') loadExample();
+    }
+    if (dialogOpener && dialogOpener.isConnected) dialogOpener.focus();
+  }
+  $('show-dialog').addEventListener('click', () => openDialog());
+  $('dialog-close').addEventListener('click', () => closeDialog('cancel'));
+  $('cancel-dialog').addEventListener('click', () => closeDialog('cancel'));
+  $('discard').addEventListener('click', () => closeDialog('discard'));
+  $('confirm-save').addEventListener('click', () => closeDialog('save'));
+  dialog.addEventListener('cancel', event => { event.preventDefault(); closeDialog('cancel'); });
+  dialog.addEventListener('keydown', event => {
+    if (event.key !== 'Tab') return;
+    const controls = Array.from(dialog.querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),a[href]'));
+    const index = controls.indexOf(document.activeElement);
+    if (event.shiftKey && index <= 0) { event.preventDefault(); controls[controls.length - 1].focus(); }
+    else if (!event.shiftKey && index === controls.length - 1) { event.preventDefault(); controls[0].focus(); }
+  });
+  document.querySelectorAll('[data-action]').forEach(button => button.addEventListener('click', () => {
+    const action = button.dataset.action; closeMenus();
+    switch (action) {
+      case 'new': if (dirty) openDialog('new', button); else { editor.value = ''; searchCursor = 0; updateCursor(); } break;
+      case 'open': if (dirty) openDialog('open', button); else loadExample(); break;
+      case 'save': savePreview(); break;
+      case 'dialog': openDialog(null, button); break;
+      case 'select-all': editor.focus(); editor.select(); updateCursor(); break;
+      case 'find': showSearch(); break;
+      case 'replace': showSearch(true); break;
+      case 'find-next': findNext(); break;
+      case 'replace-all': replaceAll(); break;
+      case 'wrap': setWrap(!$('softwrap').checked); break;
+      case 'search-panel': {
+        const hidden = !$('search-panel').hidden; $('search-panel').hidden = hidden;
+        $('menu-search-panel').setAttribute('aria-checked', String(!hidden));
+        $('menu-search-panel').firstElementChild.textContent = (hidden ? '' : '✓ ') + 'Search Bar'; break;
+      }
+      case 'reset':
+        loadExample(); setDirty(true); setWrap(true); showSearch();
+        $('find-query').value = 'Editor'; $('replacement').value = ''; $('match-case').checked = false;
+        $('search-result').textContent = 'Literal search'; break;
+    }
+  }));
+  editor.addEventListener('input', () => { setDirty(true); searchCursor = 0; updateCursor(); });
+  ['click','keyup','select','focus'].forEach(type => editor.addEventListener(type, updateCursor));
+  $('find-query').addEventListener('input', () => { searchCursor = 0; $('search-result').textContent = 'Literal search'; });
+  $('match-case').addEventListener('change', () => { searchCursor = 0; });
+  $('find-query').addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); findNext(); } });
+  $('replacement').addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); replaceAll(); } });
+  document.querySelectorAll('[data-sample]').forEach(button => button.addEventListener('click', () => {
+    $('component-result').textContent = `${button.dataset.sample} · pressed`;
+    button.classList.add('is-pressed'); setTimeout(() => button.classList.remove('is-pressed'),180);
+  }));
+  setTheme('clear'); updateCursor();
+})();
+</script>
+</body>
+</html>

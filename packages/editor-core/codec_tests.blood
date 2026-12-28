@@ -1,0 +1,33 @@
+namespace scab.core
+
+test "unicode encodings round trip with BOM and every newline convention" {
+    for encoding in [Encoding.Utf8, .Utf16Le, .Utf16Be] {
+        for eol in [Eol.CrLf, .Lf, .Cr] {
+            for bom in [false, true] {
+                let format = Format { encoding, eol, bom }
+                let bytes = encode("AbäßZ 🙂\nSecond line\n", format)?
+                let d = decode(bytes, .Some(encoding))?
+                assert d.text == "AbäßZ 🙂\nSecond line\n"
+                assert d.format == format
+            }
+        }
+    }
+}
+
+test "windows1252 preserves euro punctuation and rejects unrepresentable emoji" {
+    let format = Format { encoding: .Windows1252 }
+    let bytes = encode("€ AbäßZ — “Hello”", format)?
+    assert bytes[0] == 128
+    assert decode(bytes, .Some(.Windows1252))?.text == "€ AbäßZ — “Hello”"
+    let result = try encode("🙂", format)
+    assert result.is_err()
+}
+
+test "mixed line endings and invalid input are never silently saved" {
+    let d = decode(std.bytes.of_str("a\r\nb\nc\r"), .None)?
+    assert d.text == "a\nb\nc\n" && d.format.mixed
+    assert (try encode(d.text, d.format)).is_err()
+    assert (try decode([255, 0, 255], .None)).is_err()
+    assert (try decode([0], .None)).is_err()
+    assert (try decode([0xd8, 0], .Some(.Utf16Be))).is_err()
+}

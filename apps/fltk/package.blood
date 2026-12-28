@@ -1,0 +1,16 @@
+Package {
+    name: "scab.fltk"
+    entry: "scab.fltk.main"
+    caps: [.Fs, .Env]
+    deps: [Dep { name: "scab.core", source: .Path { path: "../../packages/editor-core" } }]
+    ffi: Ffi {
+        symbols: ["scab_fltk_*"]
+        common: Link { lib_dirs: ["native/lib"], libs: ["scab_fltk", "fltk"] }
+        windows: Link {
+            libs: ["comctl32", "ws2_32", "gdiplus", "imm32", "ole32", "uuid", "shell32", "comdlg32", "user32", "gdi32", "advapi32", "winspool"]
+            ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"]
+        }
+        linux: Link { libs: ["stdc++", "Xft", "Xrender", "Xext", "X11", "fontconfig", "pthread", "dl", "m"] }
+        macos: Link { libs: ["c++"], frameworks: ["Cocoa", "ApplicationServices", "UniformTypeIdentifiers", "ScreenCaptureKit"] }
+    }
+}

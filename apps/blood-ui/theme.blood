@@ -1,0 +1,56 @@
+namespace scab.blood_ui
+
+@derive(Copy, Eq)
+enum Design { Clear, Graphite, Paper }
+struct Palette {
+    bg: ui.Color, surface: ui.Color, text: ui.Color, muted: ui.Color
+    border: ui.Color, accent: ui.Color, on_accent: ui.Color
+    hover: ui.Color, selection: ui.Color, button: ui.Color
+    radius: f32
+}
+priv fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
+fn palette(design: Design) -> Palette {
+    match design {
+        .Clear => Palette {
+            bg: rgb(0xf0f3f7), surface: rgb(0xffffff), text: rgb(0x243042), muted: rgb(0x657083)
+            border: rgb(0xc9d1dc), accent: rgb(0x285cce), on_accent: rgb(0xffffff)
+            hover: rgb(0xe2e9f4), selection: rgb(0xdbe6fb), button: rgb(0xf8fafd), radius: 4.0
+        }
+        .Graphite => Palette {
+            bg: rgb(0x20252b), surface: rgb(0x272d35), text: rgb(0xe7edf5), muted: rgb(0xacb6c5)
+            border: rgb(0x4b5665), accent: rgb(0x91c2ff), on_accent: rgb(0x13263e)
+            hover: rgb(0x364352), selection: rgb(0x435d7c), button: rgb(0x303843), radius: 4.0
+        }
+        .Paper => Palette {
+            bg: rgb(0xefebdf), surface: rgb(0xfaf7ee), text: rgb(0x37382e), muted: rgb(0x6e705e)
+            border: rgb(0xbfbda9), accent: rgb(0x606e39), on_accent: rgb(0xffffff)
+            hover: rgb(0xe3e3cf), selection: rgb(0xdce2c5), button: rgb(0xf5f2e7), radius: 2.0
+        }
+    }
+}
+fn body_style(s: State, mut v: ui.View<Msg>) -> ui.StyleId {
+    v.style(ui.Style { color: .Some(palette(s.design).text), font: ui.Font.sized(13.0, ui.FACE_REGULAR) })
+}
+fn field_style(s: State, mut v: ui.View<Msg>) -> ui.StyleId {
+    let p = palette(s.design)
+    v.style(ui.Style {
+        bg: .Some(p.surface), color: .Some(p.text), caret_ink: .Some(p.accent)
+        border: .Some(p.border), border_w: 1.0, radius: p.radius
+        hover_border: .Some(p.accent), pressed_border: .Some(p.accent)
+        pad: ui.Insets.xy(10.0, 6.0), font: ui.Font.sized(13.0, ui.FACE_REGULAR)
+    })
+}
+fn themed_button(s: State, mut v: ui.View<Msg>, key: str, label: str, move msg: Msg) {
+    let p = palette(s.design)
+    let primary = key == "save" || key == "yes" || key == "choose" || key == "next"
+    let style = v.style(ui.Style {
+        bg: .Some(if primary { p.accent } else { p.button })
+        color: .Some(if primary { p.on_accent } else { p.text })
+        hover_bg: .Some(if primary { ui.Color.mix_srgb(p.accent, p.on_accent, 0.08) } else { p.hover })
+        pressed_bg: .Some(if primary { ui.Color.mix_srgb(p.accent, p.on_accent, 0.15) } else { p.selection })
+        border: .Some(p.border), border_w: 1.0, radius: p.radius
+        pressed_border: .Some(p.accent), pad: ui.Insets.xy(12.0, 6.0)
+        font: ui.Font.sized(13.0, if primary { ui.FACE_MEDIUM } else { ui.FACE_REGULAR })
+    })
+    v.button_box(key, label, .Hug, .Fixed { pt: 32.0 }, style, move msg)
+}

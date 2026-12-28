@@ -1,0 +1,130 @@
+namespace scab.core
+
+@derive(Copy)
+pub struct Stop { at: u64, x: f32 }
+pub struct VisualLine { start: u64, end: u64, stops: Vec<Stop>, width: f32, space: f32 }
+pub struct Layout { lines: Vec<VisualLine> }
+
+priv fn cluster_width(text: str, at: u64, end: u64, x: f32, space: f32, measure: |str| -> f32) -> f32 {
+    if text.byte(at) == 9 {
+        let tab = std.num.max(space * 4.0, 1.0)
+        let cell = (x / tab).to_u64()
+        return (cell + 1).to_f32() * tab - x
+    }
+    let cluster: str = text[at..end].clone()
+    std.num.max(measure(cluster), 0.1)
+}
+
+priv fn visual_line(text: str, start: u64, end: u64, space: f32, measure: |str| -> f32) -> VisualLine {
+    let stops: Vec<Stop> = [Stop { at: start, x: 0.0 }]
+    let at = start
+    let x: f32 = 0.0
+    while at < end {
+        let next = std.text.next_grapheme(text, at)
+        x += cluster_width(text, at, next, x, space, measure)
+        at = next
+        stops.push(Stop { at, x })
+    }
+    VisualLine { start, end, stops: move stops, width: x, space }
+}
+
+/// Pure layout: soft breaks never enter document text. Tabs advance four spaces.
+pub fn layout(text: str, width: f32, wrap: bool, measure: |str| -> f32) -> Layout {
+    let lines: Vec<VisualLine> = []
+    let limit = std.num.max(width, 1.0)
+    let space = std.num.max(measure(" "), 0.1)
+    let start: u64 = 0
+    let at: u64 = 0
+    let last_break: u64 = 0
+    let x: f32 = 0.0
+    while at < text.len() {
+        if text.byte(at) == 10 {
+            lines.push(visual_line(text, start, at, space, measure))
+            at += 1
+            start = at
+            last_break = at
+            x = 0.0
+            continue
+        }
+        let next = std.text.next_grapheme(text, at)
+        let w = cluster_width(text, at, next, x, space, measure)
+        if wrap && at > start && x + w > limit {
+            let end = if last_break > start { last_break } else { at }
+            lines.push(visual_line(text, start, end, space, measure))
+            start = end
+            at = end
+            last_break = end
+            x = 0.0
+            continue
+        }
+        x += w
+        at = next
+        if text.byte(next - 1) == 32 || text.byte(next - 1) == 9 { last_break = next }
+    }
+    lines.push(visual_line(text, start, text.len(), space, measure))
+    Layout { lines: move lines }
+}
+
+pub fn Layout.row(l: Layout, at: u64, downstream: bool) -> u64 {
+    for i in 0..l.lines.len() {
+        let line = l.lines[i]
+        if at < line.end { return i }
+        if at == line.end {
+            if downstream && i + 1 < l.lines.len() && l.lines[i + 1].start == at { return i + 1 }
+            return i
+        }
+    }
+    l.lines.len() - 1
+}
+
+pub fn VisualLine.hit(line: VisualLine, x: f32) -> u64 {
+    for i in 1..line.stops.len() {
+        if x < (line.stops[i - 1].x + line.stops[i].x) * 0.5 { return line.stops[i - 1].at }
+    }
+    line.end
+}
+
+pub fn VisualLine.x_at(line: VisualLine, at: u64) -> f32 {
+    for stop in line.stops { if stop.at >= at { return stop.x } }
+    line.width
+}
+
+pub fn EditorSession.vertical(mut s: EditorSession, l: Layout, delta: i64, extend: bool) {
+    let row = l.row(s.selection.caret, s.downstream)
+    let x = if s.preferred_x >= 0.0 { s.preferred_x } else { l.lines[row].x_at(s.selection.caret) }
+    let target = std.num.clamp(row.to_i64() + delta, 0, l.lines.len().to_i64() - 1).to_u64()
+    let at = l.lines[target].hit(x)
+    s.place(at, extend)
+    s.downstream = at == l.lines[target].start
+    s.preferred_x = x
+}
+
+pub fn EditorSession.home_end(mut s: EditorSession, l: Layout, end: bool, document: bool, extend: bool) {
+    let row = l.row(s.selection.caret, s.downstream)
+    let at = if document {
+        if end { s.doc.text().len() } else { 0 }
+    } else {
+        if end { l.lines[row].end } else { l.lines[row].start }
+    }
+    s.place(at, extend)
+    s.downstream = !end
+}
+
+/// Display projection expands tabs but leaves the underlying bytes unchanged.
+pub fn display_line(text: str, line: VisualLine) -> str {
+    display_range(text, line, line.start, line.end)
+}
+
+pub fn display_range(text: str, line: VisualLine, start: u64, end: u64) -> str {
+    let out: str = ""
+    for i in 0..line.stops.len() - 1 {
+        let at = line.stops[i].at
+        let next = line.stops[i + 1].at
+        if at < start || at >= end { continue }
+        if text.byte(at) == 9 {
+            let count = ((line.stops[i + 1].x - line.stops[i].x) / line.space + 0.5).to_u64()
+            for _ in 0..count { out.push(" ") }
+        } else { out.push(text[at..next]) }
+    }
+    move out
+}

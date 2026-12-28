@@ -1,0 +1,144 @@
+namespace scab.fltk
+
+extern service Host {
+    fn open() -> u64 = "scab_fltk_open"
+    fn next(handle: u64) -> i32 = "scab_fltk_next"
+    fn arg(handle: u64, index: u64) -> u64 = "scab_fltk_arg"
+    fn text_len(handle: u64, which: u64) -> u64 = "scab_fltk_text_len"
+    fn text(handle: u64, which: u64, mut bytes: [u8]) -> u64 = "scab_fltk_text"
+    fn present(handle: u64, text: [u8], anchor: u64, caret: u64, wrap: bool, reveal_caret: bool, title: [u8], status: [u8]) = "scab_fltk_present"
+    fn pick(handle: u64, save: bool, initial: [u8]) -> i32 = "scab_fltk_pick"
+    fn ask(handle: u64, kind: i32) -> i32 = "scab_fltk_ask"
+    fn alert(handle: u64, text: [u8]) = "scab_fltk_alert"
+    fn find(handle: u64, replace: bool, query: [u8], replacement: [u8], sensitive: bool) = "scab_fltk_find"
+    fn paste(handle: u64) = "scab_fltk_paste"
+    fn copy(handle: u64, text: [u8]) -> bool = "scab_fltk_copy"
+    fn close(handle: u64) = "scab_fltk_close"
+}
+
+priv fn read_text(handle: u64, which: u64) -> str needs { Host } {
+    let bytes = Vec.filled<u8>(Host.text_len(handle, which), 0)
+    if Host.text(handle, which, mut bytes) != bytes.len() { return "" }
+    std.text.from_utf8(bytes) ?? ""
+}
+
+priv fn command(id: u64) -> scab.core.Command {
+    match id {
+        1 => .New, 2 => .Open, 3 => .Save, 4 => .SaveAs, 5 => .Quit,
+        6 => .Undo, 7 => .Redo, 8 => .Cut, 9 => .Copy, 10 => .Paste,
+        11 => .SelectAll, 12 => .Find, 13 => .FindNext, 14 => .Replace, _ => .Wrap,
+    }
+}
+priv fn encoding(id: u64) -> scab.core.Encoding {
+    match id { 1 => .Utf16Le, 2 => .Utf16Be, 3 => .Windows1252, _ => .Utf8 }
+}
+
+priv fn should_reveal_caret(event: i32, id: u64) -> bool {
+    // Pointer/selection notifications (4) also come from the native scrollbars.
+    // Copy, save and metadata changes must preserve a manually scrolled view.
+    event == 1 || event == 2 || event == 3 || event == 6 || event == 9 || event == 10 ||
+        (event == 5 && (id == 1 || id == 2 || id == 6 || id == 7 || id == 8 || id == 10 || id == 11 || id == 13 || id == 15))
+}
+
+test "manual scrolling preserves the view while editing and search reveal the caret" {
+    assert !should_reveal_caret(4, 0)
+    assert !should_reveal_caret(5, 3) && !should_reveal_caret(5, 4)
+    assert !should_reveal_caret(5, 9)
+    assert !should_reveal_caret(7, 0) && !should_reveal_caret(8, 0)
+    for event in [1i32, 2i32, 3i32, 6i32, 9i32, 10i32] { assert should_reveal_caret(event, 0) }
+    for command in [6u64, 7u64, 10u64, 11u64, 13u64, 15u64] { assert should_reveal_caret(5, command) }
+}
+
+priv fn render(a: scab.core.Application, handle: u64, reveal_caret: bool) needs { Host } {
+    Host.present(handle, std.bytes.of_str(a.editor.doc.text()), a.editor.selection.anchor, a.editor.selection.caret,
+        a.editor.softwrap, reveal_caret, std.bytes.of_str(a.title("FLTK")), std.bytes.of_str(a.status()))
+}
+
+priv fn effects(mut a: scab.core.Application, handle: u64) -> bool needs { Host, std.sys.Fs } {
+    while !a.effects.is_empty() {
+        let effect = a.effects.pop() catch { NotFound {} => break }
+        let save = effect is .PickSave
+        match move effect {
+            .Quit => return true
+            .ConfirmUnsaved => a.answer_unsaved(Host.ask(handle, 0).to_u64())
+            .PickOpen | .PickSave => {
+                let result = Host.pick(handle, save, std.bytes.of_str(a.path))
+                if result == 1 {
+                    let path = read_text(handle, 2)
+                    if save { let _ = a.save(path) } else { let _ = a.open_file(path, .None) }
+                } else {
+                    a.cancel()
+                    if result < 0 { a.error = "Could not open the file dialog." }
+                }
+            }
+            .WriteFile { path } => { let _ = a.save(path) }
+            .ChooseEncoding { path } => {
+                let choice = Host.ask(handle, 1)
+                if choice > 0 { let _ = a.open_file(path, .Some(encoding((choice - 1).to_u64()))) }
+                else { a.cancel() }
+            }
+            .ConfirmNewlines { path } => {
+                if Host.ask(handle, 2) == 1 { a.format.mixed = false; let _ = a.save(path) }
+                else { a.cancel() }
+            }
+            .ReadClipboard => Host.paste(handle)
+            .WriteClipboard { text, cut } => a.clipboard_written(Host.copy(handle, std.bytes.of_str(text)), cut)
+            .Find { replace } => Host.find(handle, replace, std.bytes.of_str(a.query), std.bytes.of_str(a.replacement), a.case_sensitive)
+        }
+    }
+    if !a.error.is_empty() {
+        Host.alert(handle, std.bytes.of_str(a.error))
+        a.error = ""
+    }
+    false
+}
+
+pub fn main() -> u8 {
+    provide { Host, std.sys.Host } {
+        let a = scab.core.Application.new()
+        let args = std.os.args()
+        if args.len() > 0 { let _ = a.open_file(args[0], .None) }
+        let handle = Host.open()
+        if handle == 0 { return 2 }
+        defer Host.close(handle)
+        render(a, handle, true)
+        let reveal_caret = false
+        loop {
+            if effects(mut a, handle) { return 0 }
+            render(a, handle, reveal_caret)
+            let event = Host.next(handle)
+            let id = Host.arg(handle, 2)
+            let flags = Host.arg(handle, 3)
+            reveal_caret = should_reveal_caret(event, id)
+            if event >= 1 && event <= 5 || event == 9 || event == 10 {
+                a.editor.select(Host.arg(handle, 0), Host.arg(handle, 1))
+            }
+            match event {
+                0 => a.command(.Quit)
+                1 => a.paste(read_text(handle, 0))
+                2 => a.editor.erase(false, (flags & 2) != 0)
+                3 => a.editor.erase(true, (flags & 2) != 0)
+                4 | 10 => {}
+                5 => if id >= 1 && id <= 15 { a.command(command(id)) }
+                6 => {
+                    a.query = read_text(handle, 0)
+                    a.replacement = read_text(handle, 1)
+                    a.case_sensitive = flags != 0
+                    if id == 1 { a.replace_one() }
+                    else if id == 2 { a.replace_everything() }
+                    else { a.command(.FindNext) }
+                }
+                7 => {
+                    let e: scab.core.Encoding = match id { 2 => .Utf16Le, 3 => .Utf16Be, 4 => .Windows1252, _ => .Utf8 }
+                    a.set_encoding(e, id >= 1 && id <= 3)
+                }
+                8 => {
+                    a.format.eol = match id { 1 => .Lf, 2 => .Cr, _ => .CrLf }
+                    a.format.mixed = false
+                }
+                9 => a.editor.horizontal(id == 1, (flags & 1) != 0, (flags & 2) != 0)
+                _ => {}
+            }
+        }
+    }
+}

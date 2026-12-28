@@ -1,0 +1,68 @@
+namespace scab.core
+
+test "new document is clean and starts at revision zero" {
+    let d = Document.new("Hello")
+    assert d.text() == "Hello"
+    assert !d.modified()
+    assert d.revision() == 0
+}
+
+test "replacement advances revision only when text changes" {
+    let d = Document.new("Old")
+    d.set_text("New")
+    assert d.text() == "New"
+    assert d.modified()
+    assert d.revision() == 1
+    d.set_text("New")
+    assert d.revision() == 1
+    d.set_text("Old")
+    assert !d.modified()
+    assert d.revision() == 2
+}
+
+test "reset establishes a clean baseline without rewinding revision" {
+    let d = Document.new("Old")
+    d.set_text("Changed")
+    d.reset("New document")
+    assert d.text() == "New document"
+    assert !d.modified()
+    assert d.revision() == 2
+    d.set_text("Once again")
+    d.reset("Once again")
+    assert !d.modified()
+    assert d.revision() == 3
+}
+
+test "input accepts multiple lines and complete UTF-8 commits" {
+    let d = Document.new("")
+    d.apply(.Insert { text: "AbäßZ\n🙂" })
+    assert d.text() == "AbäßZ\n🙂"
+    assert d.modified()
+    d.apply(.Insert { text: "" })
+    assert d.revision() == 1
+}
+
+test "backspace preserves UTF-8 boundaries for one to four byte scalars" {
+    let d = Document.new("Aä€🙂")
+    d.apply(.Backspace)
+    assert d.text() == "Aä€"
+    d.apply(.Backspace)
+    assert d.text() == "Aä"
+    d.apply(.Backspace)
+    assert d.text() == "A"
+    d.apply(.Backspace)
+    assert d.text() == ""
+    assert d.revision() == 4
+    d.apply(.Backspace)
+    assert d.revision() == 4
+}
+
+test "clearing is an edit and is idempotent" {
+    let d = Document.new("Text")
+    d.apply(.Clear)
+    assert d.text() == ""
+    assert d.modified()
+    assert d.revision() == 1
+    d.apply(.Clear)
+    assert d.revision() == 1
+}

@@ -1,0 +1,101 @@
+namespace scab.core
+
+test "encoding failure leaves the existing file intact and never resumes quit" {
+    provide { std.sys.MemFs } {
+        let a = Application.new()
+        a.editor.insert("Original")
+        assert a.save("existing.txt")
+        a.editor.insert("🙂")
+        a.set_encoding(.Windows1252, false)
+        a.command(.Quit)
+        a.effects.clear()
+        a.answer_unsaved(2)
+        a.effects.clear()
+        assert !a.save("existing.txt")
+        assert std.sys.Fs.read_text("existing.txt")? == "Original"
+        assert a.modified() && a.pending == .Idle && a.effects.is_empty()
+        assert a.editor.doc.text() == "Original🙂"
+    }
+}
+
+test "mixed newlines require consent and saving retains useful undo history" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.write("mixed.txt", std.bytes.of_str("a\r\nb\nc\r"))?
+        let a = Application.new()
+        assert a.open_file("mixed.txt", .None)
+        assert a.format.mixed && !a.modified()
+        a.editor.insert("X")
+        assert !a.save("mixed.txt")
+        assert std.sys.Fs.read_text("mixed.txt")? == "a\r\nb\nc\r"
+        a.effects.clear()
+        a.format.mixed = false
+        a.format.eol = .Lf
+        assert a.save("mixed.txt")
+        assert std.sys.Fs.read_text("mixed.txt")? == "Xa\nb\nc\n"
+        assert !a.modified()
+        a.editor.undo()
+        assert a.modified() && a.editor.doc.text() == "a\nb\nc\n"
+        a.editor.redo()
+        assert !a.modified()
+    }
+}
+
+test "cancel and failed save preserve an unsaved document and prevent quit" {
+    provide { std.sys.MemFs } {
+        let a = Application.new()
+        a.editor.insert("Important")
+        a.command(.Quit)
+        assert a.pending == .Quit && a.effects.len() == 1
+        a.effects.clear()
+        a.answer_unsaved(0)
+        assert a.pending == .Idle && a.modified()
+        a.command(.Quit)
+        a.effects.clear()
+        a.answer_unsaved(2)
+        assert a.effects.len() == 1 && a.pending == .Quit
+        a.effects.clear()
+        assert !a.save("missing/file.txt")
+        assert a.pending == .Idle && a.effects.len() == 0 && a.modified()
+        assert a.editor.doc.text() == "Important"
+    }
+}
+
+test "save open and metadata round trip use the shared filesystem interface" {
+    provide { std.sys.MemFs } {
+        let a = Application.new()
+        a.editor.insert("AbäßZ\n🙂")
+        a.set_encoding(.Utf16Be, true)
+        a.format.eol = .Lf
+        assert a.save("doc.txt")
+        assert !a.modified()
+        let b = Application.new()
+        assert b.open_file("doc.txt", .None)
+        assert b.editor.doc.text() == "AbäßZ\n🙂"
+        assert b.format == a.format && !b.modified()
+        b.format.eol = .CrLf
+        assert b.modified()
+        assert !b.open_file("missing.txt", .None)
+        assert b.editor.doc.text() == "AbäßZ\n🙂"
+    }
+}
+
+test "copy failure never cuts and a successful save resumes a pending new document" {
+    provide { std.sys.MemFs } {
+        let a = Application.new()
+        a.editor.insert("Text")
+        a.editor.select(0, 4)
+        a.clipboard_written(false, true)
+        assert a.editor.doc.text() == "Text"
+        a.clipboard_written(true, true)
+        assert a.editor.doc.text() == ""
+        a.editor.undo()
+        assert a.editor.doc.text() == "Text"
+        a.command(.New)
+        a.effects.clear()
+        a.answer_unsaved(2)
+        a.effects.clear()
+        assert a.save("saved.txt")
+        assert a.editor.doc.text() == "" && !a.modified()
+        assert std.sys.Fs.read_text("saved.txt")? == "Text"
+    }
+}

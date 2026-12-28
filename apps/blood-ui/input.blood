@@ -1,0 +1,96 @@
+namespace scab.blood_ui
+
+@derive(Copy)
+struct Viewport { top: u64, rows: u64, x: f32, width: f32, max_top: u64, max_x: f32 }
+fn viewport(s: State, l: scab.core.Layout, width: f32, height: f32) -> Viewport {
+    let rows = std.num.max((std.num.max(height - 16.0, 22.0) / 22.0).to_u64(), 1)
+    let max_top = l.lines.len() - std.num.min(rows, l.lines.len())
+    let widest: f32 = 0.0
+    for line in l.lines { widest = std.num.max(widest, line.width) }
+    let max_x = if s.app.editor.softwrap { 0.0 } else { std.num.max(widest + 2.0 - width, 0.0) }
+    let top = std.num.min(s.top, max_top)
+    let row = l.row(s.app.editor.selection.caret, s.app.editor.downstream)
+    let x = if s.app.editor.softwrap { 0.0 } else { s.scroll_x }
+    if s.follow {
+        if row < top { top = row }
+        if row >= top + rows { top = row - rows + 1 }
+        let caret_x = l.lines[row].x_at(s.app.editor.selection.caret)
+        if caret_x < x { x = std.num.max(caret_x - width * 0.5, 0.0) }
+        if caret_x > x + width - 2.0 { x = std.num.max(caret_x - width + 2.0, 0.0) }
+    }
+    Viewport { top: std.num.min(top, max_top), rows, x: std.num.clamp(x, 0.0, max_x), width, max_top, max_x }
+}
+fn placed(s: State, l: scab.core.Layout, row: u64, x: f32, extend: bool, drag: bool, preferred: f32) -> ui.Reply<Msg> {
+    let line = l.lines[row]
+    let at = line.hit(x)
+    .Send(.Place { at, extend, downstream: at == line.start, x: preferred, drag })
+}
+fn shortcut(key: ui.KeyIn, mods: ui.Mods) -> Option<scab.core.Command> {
+    if key is .F { n: 3 } { return .Some(.FindNext) }
+    if !(mods.cmd || mods.ctrl) { return .None }
+    let .Char { ch } = key else { return .None }
+    match ch {
+        110 | 78 => .Some(.New), 111 | 79 => .Some(.Open),
+        115 | 83 => .Some(if mods.shift { .SaveAs } else { .Save }),
+        113 | 81 => .Some(.Quit), 122 | 90 => .Some(if mods.shift { .Redo } else { .Undo }),
+        121 | 89 => .Some(.Redo), 120 | 88 => .Some(.Cut), 99 | 67 => .Some(.Copy),
+        118 | 86 => .Some(.Paste), 97 | 65 => .Some(.SelectAll),
+        102 | 70 => .Some(.Find), 104 | 72 => .Some(.Replace), _ => .None
+    }
+}
+fn editor_input(s: State, l: scab.core.Layout, vp: Viewport, move e: ui.InputEvent) -> ui.Reply<Msg> {
+    if s.menu != 0 || !(s.modal is .None) || !s.app.error.is_empty() { return .Pass }
+    let extend = e.mods.shift
+    let word = e.mods.ctrl || e.mods.opt || e.mods.cmd
+    let row = l.row(s.app.editor.selection.caret, s.app.editor.downstream)
+    let pointer_row = std.num.clamp(((e.y - 8.0) / 22.0).to_i64() + vp.top.to_i64(), 0, l.lines.len().to_i64() - 1).to_u64()
+    match move e.kind {
+        .Down { button: .Left, .. } => placed(s, l, pointer_row, e.x - 8.0 + vp.x, extend, true, -1.0)
+        .Move if s.dragging => placed(s, l, pointer_row, e.x - 8.0 + vp.x, true, true, -1.0)
+        .Up { .. } | .Cancel => .Send(.Release)
+        .Wheel { dx, dy, precise } => {
+            let delta = if precise { dy / 22.0 } else { dy * 3.0 }
+            let top = std.num.clamp(vp.top.to_i64() + delta.to_i64(), 0, vp.max_top.to_i64()).to_u64()
+            let x = std.num.clamp(vp.x + if e.mods.shift { dy * 22.0 } else { dx * 22.0 }, 0.0, vp.max_x)
+            .Send(.Scroll { top: if e.mods.shift { vp.top } else { top }, x })
+        }
+        .Text { text } => .Send(.Insert { text: text.clone() })
+        .Composing { text, .. } => .Send(.Compose { text: text.clone() })
+        .Key { key, .. } => {
+            if shortcut(key, e.mods) is .Some(command) { return .Send(.Command { command }) }
+            match key {
+                .Enter => .Send(.Insert { text: "\n" })
+                .Space => .Send(.Insert { text: " " })
+                .Tab => .Send(.Insert { text: "\t" })
+                .Backspace => .Send(.Erase { forward: false, word })
+                .Delete => .Send(.Erase { forward: true, word })
+                .Left | .Right => .Send(.Horizontal { right: key is .Right, extend, word })
+                .Up | .Down | .PageUp | .PageDown => {
+                    let delta: i64 = match key { .Up => -1, .Down => 1, .PageUp => -vp.rows.to_i64(), _ => vp.rows.to_i64() }
+                    let target = std.num.clamp(row.to_i64() + delta, 0, l.lines.len().to_i64() - 1).to_u64()
+                    let x = if s.app.editor.preferred_x >= 0.0 { s.app.editor.preferred_x } else { l.lines[row].x_at(s.app.editor.selection.caret) }
+                    placed(s, l, target, x, extend, false, x)
+                }
+                .Home | .End => {
+                    let end = key is .End
+                    let at = if word { if end { s.app.editor.doc.text().len() } else { 0 } }
+                        else { if end { l.lines[row].end } else { l.lines[row].start } }
+                    .Send(.Place { at, extend, downstream: !end, x: -1.0, drag: false })
+                }
+                _ => .Pass
+            }
+        }
+        _ => .Pass
+    }
+}
+
+test "horizontal caret follow reveals a short line after scrolling a long line" {
+    let s = State { app: scab.core.Application.new(), scroll_x: 120.0 }
+    s.app.editor.reset("abcdefghijklmnopqrstuvwxyz\nkurz")
+    s.app.editor.softwrap = false
+    s.app.editor.place(s.app.editor.doc.text().len(), false)
+    let l = scab.core.layout(s.app.editor.doc.text(), 100.0, false) { piece => piece.len().to_f32() * 10.0 }
+    let vp = viewport(s, l, 100.0, 100.0)
+    assert vp.x == 0.0
+    assert l.lines[1].x_at(s.app.editor.selection.caret) < vp.x + vp.width
+}

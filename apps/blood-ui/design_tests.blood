@@ -1,0 +1,206 @@
+namespace scab.blood_ui
+
+priv fn test_draw(s: State, mut v: ui.View<Msg>) { draw(.Main, s, mut v) }
+priv fn test_update(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    update(mut s, move msg, mut cmds)
+    move cmds
+}
+priv fn rendered_rect(w: ui.Scene<Msg>, id: ui.Id) -> ui.Rect { w.rect_of(id) ?? ui.Rect.new(-1.0, -1.0, 0.0, 0.0) }
+priv fn menu_panel_id(id: u8) -> ui.Id { ui.key("layers").child("menus").child("position-$id").child("panel") }
+
+test "English menu mnemonics work from the editor and from an open menu" {
+    let s = State { app: scab.core.Application.new(), follow: false }
+    let w = ui.Scene.open<Msg>(2048, 960.0, 680.0)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+    for pair in [(102u32, 1u8), (101u32, 2u8), (118u32, 3u8), (111u32, 4u8)] {
+        for _ in 0..2 {
+            w.input_with(mut s, .Key { key: .Char { ch: pair.0 }, mods: ui.Mods { opt: true } }, test_draw, test_update)
+            let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+            assert s.menu == pair.1
+            w.input_with(mut s, .Key { key: .Char { ch: 70 }, mods: ui.Mods { opt: true } }, test_draw, test_update)
+            let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+            assert s.menu == if pair.1 == 1 { 0 } else { 1 }
+            w.input_with(mut s, .Key { key: .Escape }, test_draw, test_update)
+            let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+            assert s.menu == 0 && !s.follow && !s.app.modified()
+        }
+    }
+}
+
+test "menu overlay is vertical and preserves editor geometry and selection" {
+    let s = State { app: scab.core.Application.new(), follow: false, top: 15, scroll_x: 30.0 }
+    let text: str = ""
+    for _ in 0..80 { text.push("abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz\n") }
+    s.app.editor.reset(move text)
+    s.app.editor.softwrap = false
+    s.app.editor.select(1, 5)
+    let w = ui.Scene.open<Msg>(2048, 960.0, 680.0)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let editor = ui.key("layers").child("root").child("editor")
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+    let before = rendered_rect(w, editor)
+    w.input_with(mut s, .Activate { id: ui.key("layers").child("root").child("menubar").child("file") }, test_draw, test_update)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+    assert s.menu == 1
+    assert rendered_rect(w, editor) == before
+    let panel = menu_panel_id(1)
+    let first = rendered_rect(w, panel.index(0))
+    let second = rendered_rect(w, panel.index(1))
+    assert first.w > 200.0 && first.h == 28.0 && second.y > first.y && second.x == first.x
+    assert w.focused() == ui.key("layers").child("menus")
+    w.input_with(mut s, .Key { key: .Escape }, test_draw, test_update)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+    assert s.menu == 0 && s.top == 15 && s.scroll_x == 30.0 && !s.follow
+    assert s.app.editor.selection == scab.core.Selection { anchor: 1, caret: 5 }
+    assert !s.app.modified()
+}
+
+test "menu keyboard skips separators opens submenus and chooses exactly three designs" {
+    let s = State { app: scab.core.Application.new(), follow: false }
+    let w = ui.Scene.open<Msg>(2048, 960.0, 680.0)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+    w.input_with(mut s, .Key { key: .F { n: 10 } }, test_draw, test_update)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+    assert s.menu == 1
+    w.input_with(mut s, .Key { key: .Down }, test_draw, test_update)
+    w.input_with(mut s, .Key { key: .Down }, test_draw, test_update)
+    assert s.menu_row == 3
+    w.input_with(mut s, .Key { key: .Right }, test_draw, test_update)
+    w.input_with(mut s, .Key { key: .Right }, test_draw, test_update)
+    assert s.menu == 3
+    w.input_with(mut s, .Key { key: .End }, test_draw, test_update)
+    w.input_with(mut s, .Key { key: .Right }, test_draw, test_update)
+    assert s.submenu == 5
+    assert menu_entries(5).len() == 3
+    w.input_with(mut s, .Key { key: .Down }, test_draw, test_update)
+    w.input_with(mut s, .Key { key: .Enter }, test_draw, test_update)
+    assert s.design == .Graphite && s.menu == 0 && s.submenu == 0
+    assert s.app.editor.doc.text() == "" && !s.app.modified() && !s.follow
+    s.app.editor.insert("abc"); s.follow = false
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+    w.input_with(mut s, .Activate { id: ui.key("layers").child("root").child("menubar").child("edit") }, test_draw, test_update)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+    w.input_with(mut s, .Key { key: .Enter }, test_draw, test_update)
+    assert s.app.editor.doc.text() == "" && s.follow
+}
+
+test "design changes retain history search values selection scroll and document revision" {
+    let s = State { app: scab.core.Application.new(), finding: true, replacing: true, follow: false, top: 10, scroll_x: 25.0 }
+    s.app.editor.insert("AbäßZ\nText")
+    s.app.editor.select(1, 4)
+    s.query.set("AbäßZ"); s.replacement.set("Hello"); s.app.case_sensitive = true
+    let revision = s.app.editor.doc.revision()
+    let w = ui.Scene.open<Msg>(2048, 960.0, 680.0)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+    let editor = ui.key("layers").child("root").child("editor")
+    let before = rendered_rect(w, editor)
+    for row in [1u64, 2u64, 0u64] {
+        s.menu = 3; s.menu_row = 2; s.submenu = 5
+        w.invalidate()
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+        w.input_with(mut s, .Activate { id: menu_panel_id(5).index(row) }, test_draw, test_update)
+        w.invalidate()
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+        assert s.app.editor.doc.text() == "AbäßZ\nText" && s.app.editor.doc.revision() == revision
+        assert s.app.editor.selection == scab.core.Selection { anchor: 1, caret: 4 }
+        assert s.app.editor.can_undo() && !s.app.editor.can_redo() && s.app.modified()
+        assert s.query.value == "AbäßZ" && s.replacement.value == "Hello" && s.app.case_sensitive
+        assert s.top == 10 && s.scroll_x == 25.0 && !s.follow
+        assert rendered_rect(w, editor) == before
+    }
+    s.app.editor.undo(); assert s.app.editor.doc.text() == ""
+    s.app.editor.redo(); assert s.app.editor.doc.text() == "AbäßZ\nText"
+}
+
+test "menu backdrop consumes outside clicks without moving the document selection" {
+    let s = State { app: scab.core.Application.new(), menu: 1, follow: false }
+    s.app.editor.reset("abcdef"); s.app.editor.select(1, 4)
+    let w = ui.Scene.open<Msg>(2048, 600.0, 400.0)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+    w.input_with(mut s, .Down { x: 550.0, y: 300.0 }, test_draw, test_update)
+    w.input_with(mut s, .Up { x: 550.0, y: 300.0 }, test_draw, test_update)
+    assert s.menu == 0 && !s.follow
+    assert s.app.editor.selection == scab.core.Selection { anchor: 1, caret: 4 }
+}
+
+test "submenus fit the minimum window size and mark current document options" {
+    let s = State { app: scab.core.Application.new(), menu: 4, submenu: 6 }
+    let w = ui.Scene.open<Msg>(2048, 600.0, 400.0)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    for design in [Design.Clear, .Graphite, .Paper] {
+        s.design = design
+        for pair in [(3u8, 5u8), (4u8, 6u8), (4u8, 7u8)] {
+            s.menu = pair.0; s.submenu = pair.1; s.menu_row = if s.submenu == 5 { 2 } else if s.submenu == 7 { 1 } else { 0 }
+            w.invalidate()
+            let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+            for id in [s.menu, s.submenu] {
+                let r = rendered_rect(w, menu_panel_id(id))
+                assert r.x >= 0.0 && r.y >= 0.0 && r.x + r.w <= 600.0 && r.y + r.h <= 400.0
+            }
+        }
+        let themes = menu_entries(5)
+        let checked: u64 = 0
+        for item in themes { if menu_checked(s, item.action) { checked += 1 } }
+        assert checked == 1
+    }
+    assert menu_checked(s, menu_entries(3)[0].action)
+    s.app.editor.softwrap = false
+    assert !menu_checked(s, menu_entries(3)[0].action)
+    s.app.format.encoding = .Utf16Be; s.app.format.bom = true
+    assert menu_checked(s, menu_entries(6)[3].action)
+    s.app.format.bom = false
+    assert menu_checked(s, menu_entries(6)[3].action)
+    s.app.format.eol = .Lf
+    assert menu_checked(s, menu_entries(7)[1].action)
+}
+
+test "hover opens the first format submenu and Escape closes menus before search" {
+    let s = State { app: scab.core.Application.new(), finding: true, follow: false }
+    let w = ui.Scene.open<Msg>(2048, 960.0, 680.0)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+    w.input_with(mut s, .Activate { id: ui.key("layers").child("root").child("menubar").child("format") }, test_draw, test_update)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+    let first = rendered_rect(w, menu_panel_id(4).index(0))
+    w.input_with(mut s, .Move { x: first.x + 12.0, y: first.y + 12.0 }, test_draw, test_update)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+    assert s.menu == 4 && s.submenu == 6
+    w.input_with(mut s, .Key { key: .Escape }, test_draw, test_update)
+    assert s.menu == 4 && s.submenu == 0 && s.finding
+    w.input_with(mut s, .Key { key: .Escape }, test_draw, test_update)
+    assert s.menu == 0 && s.finding && !s.follow
+}
+
+test "theme styles update an active dialog without losing its state" {
+    let s = State { app: scab.core.Application.new(), modal: .Encoding { path: "example.txt" } }
+    s.filename.set("AbäßZ.txt")
+    let w = ui.Scene.open<Msg>(2048, 960.0, 680.0)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    for design in [Design.Clear, .Graphite, .Paper] {
+        let cmds = ui.Cmds.new<Msg>()
+        update(mut s, .SetDesign { design }, mut cmds)
+        w.invalidate()
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+        let .Some(ix) = w.slab.shown.find(ui.key("layers").child("dialog")) else { assert false; return }
+        let p = palette(design)
+        assert w.slab.shown.style[ix].bg == .Some(p.surface)
+        assert w.slab.shown.style[ix].border == .Some(p.border)
+        assert s.modal is .Encoding { path: "example.txt" }
+        assert s.filename.value == "AbäßZ.txt"
+    }
+    w.input_with(mut s, .Key { key: .Escape }, test_draw, test_update)
+    assert s.modal is .None
+}

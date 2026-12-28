@@ -1,0 +1,54 @@
+# Downloaded tools and generated build output
+.tools/
+build/
+dist/
+apps/fltk/native/lib/
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+!.env.*.example
+.netrc
+.npmrc
+.pypirc
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+
+# Local IDE state
+.vs/
+.idea/
+*.suo
+*.user
+
+# Native binaries and debug output
+*.exe
+*.dll
+*.obj
+*.o
+*.a
+*.lib
+*.pdb
+*.ilk
+*.exp
+*.so
+*.so.*
+*.dylib
+
+# Logs, crash dumps, and temporary editor files
+*.log
+*.dmp
+*.stackdump
+*.tmp
+*.swp
+*.swo
+*~
+
+# Operating system metadata
+.DS_Store
+Thumbs.db
+[Dd]esktop.ini

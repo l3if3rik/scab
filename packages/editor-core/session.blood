@@ -1,0 +1,217 @@
+namespace scab.core
+
+@derive(Copy, Eq)
+pub struct Selection { anchor: u64 = 0, caret: u64 = 0 }
+pub fn Selection.start(s: Selection) -> u64 { std.num.min(s.anchor, s.caret) }
+pub fn Selection.end(s: Selection) -> u64 { std.num.max(s.anchor, s.caret) }
+pub fn Selection.empty(s: Selection) -> bool { s.anchor == s.caret }
+
+priv struct Change {
+    at: u64
+    removed: str
+    inserted: str
+    before: Selection
+    after: Selection
+}
+
+pub struct EditorSession {
+    doc: Document
+    selection: Selection = Selection {}
+    downstream: bool = true
+    preferred_x: f32 = -1.0
+    softwrap: bool = true
+    priv undo_stack: Vec<Change> = []
+    priv redo_stack: Vec<Change> = []
+}
+
+pub fn EditorSession.new(move text: str) -> EditorSession {
+    EditorSession { doc: Document.new(move text) }
+}
+
+pub fn EditorSession.selected(s: EditorSession) -> str {
+    let text = s.doc.text()
+    let range = s.selection
+    text[range.start()..range.end()].clone()
+}
+
+pub fn boundary(text: str, offset: u64) -> u64 {
+    let at = text.floor_char_boundary(std.num.min(offset, text.len()))
+    if at == 0 || at == text.len() { return at }
+    let prev = std.text.prev_grapheme(text, at)
+    let next = std.text.next_grapheme(text, prev)
+    if next == at { at } else { prev }
+}
+
+pub fn EditorSession.select(mut s: EditorSession, anchor: u64, caret: u64) {
+    s.selection = Selection { anchor: boundary(s.doc.text(), anchor), caret: boundary(s.doc.text(), caret) }
+    s.preferred_x = -1.0
+    s.downstream = true
+}
+
+pub fn EditorSession.place(mut s: EditorSession, at: u64, extend: bool) {
+    let anchor = if extend { s.selection.anchor } else { at }
+    s.select(anchor, at)
+}
+
+pub fn EditorSession.replace(mut s: EditorSession, start: u64, end: u64, text: str) {
+    let lo = boundary(s.doc.text(), std.num.min(start, end))
+    let hi = boundary(s.doc.text(), std.num.max(start, end))
+    let before = s.selection
+    let old: str = s.doc.text()[lo..hi].clone()
+    if old == text { return }
+    let removed = s.doc.replace(lo, hi, text)
+    let after = Selection { anchor: lo + text.len(), caret: lo + text.len() }
+    s.selection = after
+    s.downstream = true
+    s.preferred_x = -1.0
+    s.redo_stack.clear()
+    s.undo_stack.push(Change { at: lo, removed: move removed, inserted: text.clone(), before, after })
+}
+
+pub fn EditorSession.insert(mut s: EditorSession, text: str) {
+    s.replace(s.selection.start(), s.selection.end(), text)
+}
+
+priv fn word_space(text: str, at: u64) -> bool {
+    let c = std.text.decode_char(text, at).c
+    c == 32 || c == 9 || c == 10 || c == 13
+}
+
+pub fn word_left(text: str, at: u64) -> u64 {
+    let pos = at
+    while pos > 0 {
+        let prev = std.text.prev_grapheme(text, pos)
+        if !word_space(text, prev) { break }
+        pos = prev
+    }
+    while pos > 0 {
+        let prev = std.text.prev_grapheme(text, pos)
+        if word_space(text, prev) { break }
+        pos = prev
+    }
+    pos
+}
+
+pub fn word_right(text: str, at: u64) -> u64 {
+    let pos = at
+    while pos < text.len() && !word_space(text, pos) { pos = std.text.next_grapheme(text, pos) }
+    while pos < text.len() && word_space(text, pos) { pos = std.text.next_grapheme(text, pos) }
+    pos
+}
+
+pub fn EditorSession.horizontal(mut s: EditorSession, right: bool, extend: bool, word: bool) {
+    let range = s.selection
+    let text = s.doc.text()
+    let at = range.caret
+    if !extend && !range.empty() {
+        at = if right { range.end() } else { range.start() }
+    } else if word {
+        at = if right { word_right(text, at) } else { word_left(text, at) }
+    } else if right && at < text.len() {
+        at = std.text.next_grapheme(text, at)
+    } else if !right && at > 0 {
+        at = std.text.prev_grapheme(text, at)
+    }
+    s.place(at, extend)
+}
+
+pub fn EditorSession.erase(mut s: EditorSession, forward: bool, word: bool) {
+    let range = s.selection
+    if !range.empty() { s.insert(""); return }
+    let at = range.caret
+    let text = s.doc.text()
+    let other = at
+    if word { other = if forward { word_right(text, at) } else { word_left(text, at) } }
+    else if forward && at < text.len() { other = std.text.next_grapheme(text, at) }
+    else if !forward && at > 0 { other = std.text.prev_grapheme(text, at) }
+    s.replace(std.num.min(at, other), std.num.max(at, other), "")
+}
+
+pub fn EditorSession.can_undo(s: EditorSession) -> bool { !s.undo_stack.is_empty() }
+pub fn EditorSession.can_redo(s: EditorSession) -> bool { !s.redo_stack.is_empty() }
+
+pub fn EditorSession.undo(mut s: EditorSession) {
+    if s.undo_stack.is_empty() { return }
+    let change = s.undo_stack.pop() catch { NotFound {} => return }
+    let _ = s.doc.replace(change.at, change.at + change.inserted.len(), change.removed)
+    s.selection = change.before
+    s.redo_stack.push(move change)
+    s.preferred_x = -1.0
+}
+
+pub fn EditorSession.redo(mut s: EditorSession) {
+    if s.redo_stack.is_empty() { return }
+    let change = s.redo_stack.pop() catch { NotFound {} => return }
+    let _ = s.doc.replace(change.at, change.at + change.removed.len(), change.inserted)
+    s.selection = change.after
+    s.undo_stack.push(move change)
+    s.preferred_x = -1.0
+}
+
+pub fn EditorSession.reset(mut s: EditorSession, move text: str) {
+    s.doc.reset(move text)
+    s.selection = Selection {}
+    s.undo_stack.clear()
+    s.redo_stack.clear()
+    s.preferred_x = -1.0
+}
+
+pub fn EditorSession.line_column(s: EditorSession) -> (u64, u64) {
+    let line: u64 = 1
+    let column: u64 = 1
+    let at: u64 = 0
+    let text = s.doc.text()
+    while at < s.selection.caret {
+        if text.byte(at) == 10 { line += 1; column = 1 } else { column += 1 }
+        at = std.text.next_grapheme(text, at)
+    }
+    (line, column)
+}
+
+/// Literal search keeps original offsets even when Unicode lowercase changes length.
+pub fn find_literal(text: str, needle: str, from: u64, sensitive: bool) -> Option<Selection> {
+    if needle.is_empty() { return .None }
+    let target: str = if sensitive { needle.clone() } else { needle.lower() }
+    let at = boundary(text, std.num.min(from, text.len()))
+    while at < text.len() {
+        let end = at
+        let candidate: str = ""
+        while end < text.len() {
+            let next = std.text.next_grapheme(text, end)
+            let part: str = text[end..next].clone()
+            candidate.push(if sensitive { part } else { part.lower() })
+            end = next
+            if candidate == target { return .Some(Selection { anchor: at, caret: end }) }
+            if candidate.len() >= target.len() { break }
+        }
+        at = std.text.next_grapheme(text, at)
+    }
+    .None
+}
+
+pub fn EditorSession.find_next(mut s: EditorSession, needle: str, sensitive: bool) -> bool {
+    let text = s.doc.text()
+    let found = find_literal(text, needle, s.selection.end(), sensitive)
+        ?? find_literal(text, needle, 0, sensitive) ?? return false
+    s.select(found.anchor, found.caret)
+    true
+}
+
+pub fn EditorSession.replace_all(mut s: EditorSession, needle: str, replacement: str, sensitive: bool) -> u64 {
+    if needle.is_empty() { return 0 }
+    let text = s.doc.text()
+    let out: str = ""
+    let at: u64 = 0
+    let count: u64 = 0
+    loop {
+        let .Some(found) = find_literal(text, needle, at, sensitive) else { break }
+        out.push(text[at..found.start()])
+        out.push(replacement)
+        at = found.end()
+        count += 1
+    }
+    if count == 0 { return 0 }
+    out.push(text[at..text.len()])
+    s.replace(0, text.len(), out)
+    count
+}

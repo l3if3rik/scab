@@ -1,0 +1,190 @@
+namespace scab.blood_ui
+
+const SCROLLBAR_SIZE: f32 = 14.0
+@derive(Copy, Eq)
+enum ScrollAxis { Vertical, Horizontal }
+@derive(Copy)
+struct ScrollDrag { axis: ScrollAxis, grab: f32 }
+@derive(Copy)
+struct ScrollBar {
+    start: f32
+    thumb: f32
+    travel: f32
+    range: f32
+    offset: f32
+    page: f32
+}
+priv fn scroll_bar(total: f32, visible: f32, offset: f32, track: f32) -> ScrollBar {
+    let length = std.num.max(track, 0.0)
+    let range = std.num.max(total - visible, 0.0)
+    let thumb = if range == 0.0 { length } else { std.num.clamp(length * visible / total, std.num.min(24.0, length), length) }
+    let travel = length - thumb
+    let position = std.num.clamp(offset, 0.0, range)
+    ScrollBar { start: if range > 0.0 { position / range * travel } else { 0.0 }, thumb, travel, range, offset: position, page: visible }
+}
+priv fn ScrollBar.at(b: ScrollBar, pointer: f32, grab: f32) -> f32 {
+    if b.travel <= 0.0 { return 0.0 }
+    std.num.clamp((pointer - grab) / b.travel, 0.0, 1.0) * b.range
+}
+priv fn ScrollBar.page_at(b: ScrollBar, pointer: f32) -> f32 {
+    std.num.clamp(b.offset + if pointer < b.start { -b.page } else { b.page }, 0.0, b.range)
+}
+
+struct EditorGeometry {
+    layout: scab.core.Layout
+    vp: Viewport
+    vertical: bool
+    horizontal: bool
+    width: f32
+    height: f32
+}
+/// Each scrollbar can make the other necessary. Resolve both before wrapping text.
+fn editor_geometry(s: State, width: f32, height: f32, measure: |str| -> f32) -> EditorGeometry {
+    let vertical = false
+    let horizontal = false
+    loop {
+        let text_width = std.num.max(width - 16.0 - if vertical { SCROLLBAR_SIZE } else { 0.0 }, 1.0)
+        let text_height = std.num.max(height - if horizontal { SCROLLBAR_SIZE + 4.0 } else { 0.0 }, 22.0)
+        let l = scab.core.layout(s.app.editor.doc.text(), text_width, s.app.editor.softwrap, measure)
+        let vp = viewport(s, l, text_width, text_height)
+        let need_vertical = vp.max_top > 0
+        let need_horizontal = vp.max_x > 0.0
+        if need_vertical == vertical && need_horizontal == horizontal {
+            return EditorGeometry { layout: move l, vp, vertical, horizontal, width: text_width + 16.0, height: text_height }
+        }
+        vertical = vertical || need_vertical
+        horizontal = horizontal || need_horizontal
+    }
+}
+
+priv fn scroll_message(axis: ScrollAxis, vp: Viewport, offset: f32, drag: Option<ScrollDrag>) -> Msg {
+    .ScrollBar {
+        top: if axis == .Vertical { std.num.min((offset + 0.5).to_u64(), vp.max_top) } else { vp.top }
+        x: if axis == .Horizontal { std.num.clamp(offset, 0.0, vp.max_x) } else { vp.x }
+        drag
+    }
+}
+priv fn scrollbar_input(s: State, axis: ScrollAxis, vp: Viewport, move e: ui.InputEvent) -> ui.Reply<Msg> {
+    if !(s.modal is .None) || !s.app.error.is_empty() { return .Pass }
+    let vertical = axis == .Vertical
+    let pointer = if vertical { e.y } else { e.x }
+    let bar = if vertical { scroll_bar((vp.max_top + vp.rows).to_f32(), vp.rows.to_f32(), vp.top.to_f32(), e.rect.h) }
+        else { scroll_bar(vp.width + vp.max_x, vp.width, vp.x, e.rect.w) }
+    match e.kind {
+        .Down { button: .Left, .. } => {
+            if pointer >= bar.start && pointer <= bar.start + bar.thumb {
+                .Send(scroll_message(axis, vp, bar.offset, .Some(ScrollDrag { axis, grab: pointer - bar.start })))
+            } else { .Send(scroll_message(axis, vp, bar.page_at(pointer), .None)) }
+        }
+        .Move => {
+            if s.scroll_drag is .Some(drag) {
+                if drag.axis == axis { return .Send(scroll_message(axis, vp, bar.at(pointer, drag.grab), .Some(drag))) }
+            }
+            .Pass
+        }
+        .Up { .. } | .Cancel => .Send(scroll_message(axis, vp, bar.offset, .None))
+        .Wheel { dx, dy, precise } => {
+            let delta = if precise { dy / 22.0 } else { dy * 3.0 }
+            let top = std.num.clamp(vp.top.to_i64() + delta.to_i64(), 0, vp.max_top.to_i64()).to_u64()
+            let x = std.num.clamp(vp.x + if e.mods.shift { dy * 22.0 } else { dx * 22.0 }, 0.0, vp.max_x)
+            .Send(.Scroll { top: if e.mods.shift { vp.top } else { top }, x })
+        }
+        _ => .Pass
+    }
+}
+fn scrollbar(s: State, axis: ScrollAxis, vp: Viewport, length: f32, mut v: ui.View<Msg>) {
+    let t = palette(s.design)
+    let vertical = axis == .Vertical
+    let bar = if vertical { scroll_bar((vp.max_top + vp.rows).to_f32(), vp.rows.to_f32(), vp.top.to_f32(), length) }
+        else { scroll_bar(vp.width + vp.max_x, vp.width, vp.x, length) }
+    let active = s.scroll_drag is .Some(drag) && drag.axis == axis
+    let track = v.style(ui.Style { bg: .Some(t.surface), clip_children: true })
+    let thumb = v.style(ui.Style { bg: .Some(if active { t.accent } else { t.muted }), hover_bg: .Some(t.text), inherit_hover: true, radius: 5.0 })
+    if vertical {
+        v.col("vscroll", ui.Box { w: .Fixed { pt: SCROLLBAR_SIZE }, h: .Fill, style: track, pad: ui.Insets { left: 2.0, right: 2.0, specified: true } }) { mut v =>
+            v.spacer("before", .Fill, .Fixed { pt: bar.start })
+            v.rect("thumb", ui.Box { h: .Fixed { pt: bar.thumb }, style: thumb })
+        }
+    } else {
+        v.row("hscroll", ui.Box { w: .Fill, h: .Fixed { pt: SCROLLBAR_SIZE }, style: track, pad: ui.Insets { top: 2.0, bottom: 2.0, specified: true } }) { mut v =>
+            v.spacer("before", .Fixed { pt: bar.start }, .Fill)
+            v.rect("thumb", ui.Box { w: .Fixed { pt: bar.thumb }, h: .Fill, style: thumb })
+        }
+    }
+    v.on_input { move e => scrollbar_input(s, axis, vp, move e) }
+    v.describe_click_label(if vertical { "Scroll vertically" } else { "Scroll horizontally" })
+}
+
+test "scrollbar thumb endpoints inverse mapping and track paging" {
+    let top = scroll_bar(100.0, 20.0, 0.0, 200.0)
+    let end = scroll_bar(100.0, 20.0, 80.0, 200.0)
+    assert top.start == 0.0 && top.thumb == 40.0
+    assert end.start + end.thumb == 200.0
+    assert end.at(210.0, 10.0) == 80.0
+    assert end.at(-20.0, 10.0) == 0.0
+    assert top.page_at(150.0) == 20.0
+    assert end.page_at(0.0) == 60.0
+    let middle = scroll_bar(100.0, 20.0, 40.0, 200.0)
+    assert middle.at(middle.start + 7.0, 7.0) == 40.0
+}
+test "scrollbar handles fitting content tiny tracks and a minimum thumb" {
+    let fits = scroll_bar(5.0, 20.0, 100.0, 80.0)
+    assert fits.range == 0.0 && fits.thumb == 80.0 && fits.at(70.0, 0.0) == 0.0
+    assert scroll_bar(10000.0, 1.0, 0.0, 200.0).thumb == 24.0
+    assert scroll_bar(10000.0, 1.0, 0.0, 10.0).thumb == 10.0
+    assert scroll_bar(10000.0, 1.0, 0.0, 0.0).at(10.0, 0.0) == 0.0
+}
+test "scrollbars resolve mutual overflow and disappear after resize and softwrap" {
+    let s = State { app: scab.core.Application.new(), follow: false }
+    s.app.editor.reset("123456789\n123456789\n123456789")
+    s.app.editor.softwrap = false
+    let small = editor_geometry(s, 116.0, 70.0) { piece => piece.len().to_f32() * 10.0 }
+    assert small.vertical && small.horizontal
+    let large = editor_geometry(s, 300.0, 200.0) { piece => piece.len().to_f32() * 10.0 }
+    assert !large.vertical && !large.horizontal
+    s.app.editor.softwrap = true
+    let wrapped = editor_geometry(s, 70.0, 70.0) { piece => piece.len().to_f32() * 10.0 }
+    assert wrapped.vertical && !wrapped.horizontal
+    assert !s.app.modified()
+}
+test "viewport clamps scroll offsets after replacing content or resizing" {
+    let s = State { app: scab.core.Application.new(), follow: false, top: 999, scroll_x: 999.0 }
+    s.app.editor.reset("a\nb\nc\nd\ne")
+    s.app.editor.softwrap = false
+    let g = editor_geometry(s, 116.0, 70.0) { piece => piece.len().to_f32() * 10.0 }
+    assert g.vp.top == g.vp.max_top && g.vp.max_top == 3
+    assert g.vp.x == 0.0 && !g.horizontal
+    s.app.editor.reset("")
+    let empty = editor_geometry(s, 116.0, 70.0) { piece => piece.len().to_f32() * 10.0 }
+    assert empty.vp.top == 0 && empty.vp.x == 0.0 && !empty.vertical && !empty.horizontal
+}
+
+priv fn bar_event(move kind: ui.InputKind, x: f32, y: f32) -> ui.InputEvent {
+    ui.InputEvent { kind: move kind, x, y, rect: ui.Rect.new(0.0, 0.0, 200.0, 200.0), mods: ui.Mods {}, time_ns: 0 }
+}
+test "scrollbar input preserves grab offset reaches endpoints and releases without caret follow" {
+    let s = State { app: scab.core.Application.new(), follow: false }
+    let text: str = ""
+    for _ in 0..100 { text.push("abcdefghijklmnopqrstuvwxyz\n") }
+    s.app.editor.reset(move text)
+    s.app.editor.softwrap = false
+    s.app.editor.select(1, 5)
+    let g = editor_geometry(s, 116.0, 200.0) { piece => piece.len().to_f32() * 10.0 }
+    let vp = g.vp
+    for axis in [ScrollAxis.Vertical, ScrollAxis.Horizontal] {
+        let down = scrollbar_input(s, axis, vp, bar_event(.Down { button: .Left, clicks: 1 }, 5.0, 5.0))
+        let .Send(.ScrollBar { drag: .Some(drag), .. }) = down else { assert false; return }
+        assert drag.grab == 5.0 && drag.axis == axis
+        s.scroll_drag = .Some(drag)
+        let end = scrollbar_input(s, axis, vp, bar_event(.Move, 250.0, 250.0))
+        let .Send(.ScrollBar { top, x, .. }) = end else { assert false; return }
+        assert if axis == .Vertical { top == vp.max_top } else { x == vp.max_x }
+        let start = scrollbar_input(s, axis, vp, bar_event(.Move, -50.0, -50.0))
+        let .Send(.ScrollBar { top, x, .. }) = start else { assert false; return }
+        assert top == 0 && x == 0.0
+        let up = scrollbar_input(s, axis, vp, bar_event(.Up { button: .Left }, 0.0, 0.0))
+        assert up is .Send(.ScrollBar { drag: .None, .. })
+    }
+    assert s.app.editor.selection == scab.core.Selection { anchor: 1, caret: 5 }
+    assert !s.app.modified() && s.app.editor.doc.revision() == 1
+}
