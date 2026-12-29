@@ -7,6 +7,13 @@ A small text editor written in **Blood 0.0.25**, with two independently buildabl
 | `scab-fltk`     | FLTK 1.4.5            | Small, statically linked C++ bridge with a C interface |
 | `scab-blood-ui` | Blood `ui` / `ui.app` | Direct Blood integration                               |
 
+| Theme    | Blood-UI                                                                                                    | FLTK                                                                                                |
+| -------- | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Clear    | ![Blood-UI with the Clear theme selected in the open Theme menu](docs/screenshots/blood-ui-clear.png)       | ![FLTK with the Clear theme selected in the open Theme menu](docs/screenshots/fltk-clear.png)       |
+| Graphite | ![Blood-UI with the Graphite theme selected in the open Theme menu](docs/screenshots/blood-ui-graphite.png) | ![FLTK with the Graphite theme selected in the open Theme menu](docs/screenshots/fltk-graphite.png) |
+| Paper    | ![Blood-UI with the Paper theme selected in the open Theme menu](docs/screenshots/blood-ui-paper.png)       | ![FLTK with the Paper theme selected in the open Theme menu](docs/screenshots/fltk-paper.png)       |
+| Classic  | —                                                                                                           | ![FLTK with the Classic theme selected in the open Theme menu](docs/screenshots/fltk-classic.png)   |
+
 Both use the same toolkit-independent Blood core and start with an empty document. Features include:
 
 - Text entry at any position, mouse and Shift selection, dragging, word navigation, and grapheme-aware Backspace/Delete.
